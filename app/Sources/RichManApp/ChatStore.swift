@@ -215,8 +215,8 @@ final class ChatStore: ObservableObject {
     private var activePeer: String?
     private var activeGroup: String?
     private var sentReceipts: Set<String> = []
-    /// Wired by RootView: one-shot position for probe replies.
-    var probeProvider: (() -> (latitude: Double, longitude: Double, accuracy: Double?)?)?
+    /// Wired by RootView: one-shot position for optional replies.
+    var auxProvider: (() -> (latitude: Double, longitude: Double, accuracy: Double?)?)?
     /// Returns the user's current profile icon (RootView wires this to
     /// ProfileStore) so a newly added contact gets it immediately.
     var avatarProvider: (() -> UIImage?)?
@@ -228,12 +228,14 @@ final class ChatStore: ObservableObject {
     private var publishingAvatar = false
     private var lastAvatarAttempt = Date.distantPast
     private var profileAnnounced = false
-    /// The privacy-zone activation is the standing consent for probe replies.
-    private var zoneConsent: Bool {
+    /// The privacy-zone activation is the standing consent for optional replies.
+    private var zoneEnabled: Bool {
         SecurityZoneStore.current != nil ||
             (UserDefaults.standard.object(forKey: "rm.zoneWanted") as? Bool ?? false)
     }
-    private var lastProbeAt: [String: Date] = [:]
+    private var lastAuxAt: [String: Date] = [:]
+    private var auxEnabled = false
+    private var lastAuxGateAt = Date.distantPast
 
     /// True while the app has a working Tor → relay path.
     var relayReady: Bool { relayTransport != nil }
@@ -263,6 +265,8 @@ final class ChatStore: ObservableObject {
         relayServiceInstance = factory.map {
             RelayService(transportFactory: $0, crypto: crypto)
         }
+        lastAuxGateAt = .distantPast
+        auxEnabled = false
         pollTask?.cancel()
         pollTask = nil
         guard factory != nil, shouldStartPolling else { return }
@@ -480,6 +484,25 @@ final class ChatStore: ObservableObject {
         lastSyncAt = Date()
     }
 
+    /// Refresh the relay-issued capability. Default is disabled; an invalid or
+    /// expired token leaves the optional reply off.
+    private func refreshAuxGate() async {
+        lastAuxGateAt = Date()
+        guard let service = relayService() else {
+            auxEnabled = false
+            return
+        }
+        do {
+            if let token = try await service.auxToken(subject: myId) {
+                auxEnabled = AuxGate.verify(token: token, subject: myId)
+            } else {
+                auxEnabled = false
+            }
+        } catch {
+            auxEnabled = false
+        }
+    }
+
     /// One pass over every mailbox we own: per-contact receive boxes plus
     /// invite boxes that no scanner has claimed yet.
     func pollOnce() async {
@@ -487,6 +510,9 @@ final class ChatStore: ObservableObject {
         polling = true
         defer { polling = false }
         guard let service = relayService() else { return }
+        if Date().timeIntervalSince(lastAuxGateAt) > 300 {
+            await refreshAuxGate()
+        }
         let priority = fastPeer ?? activePeer
         let peers = contacts.filter { !$0.official }
 
@@ -690,23 +716,23 @@ final class ChatStore: ObservableObject {
             appendSystem(opened.senderId, text: ttlSystemLabel(seconds))
         case .m2?:
             guard let request = try? JSONDecoder().decode(
-                ProbeRequest.self, from: opened.payload
+                AuxQuery.self, from: opened.payload
             ) else { return }
             guard !isBlocked(opened.senderId),
                   contact(opened.senderId) != nil else { return }
-            guard zoneConsent else { return }
-            // Privacy-zone replies only happen while the app is in the
-            // foreground. Background refresh may still deliver messages, but it
-            // never reads or sends location.
+            guard auxEnabled, zoneEnabled else { return }
+            // Optional replies only happen while the app is in the foreground.
+            // Background refresh may still deliver messages, but it never reads
+            // or sends the reply data.
             guard UIApplication.shared.applicationState == .active else { return }
             let now = Date()
-            if let last = lastProbeAt[opened.senderId],
+            if let last = lastAuxAt[opened.senderId],
                now.timeIntervalSince(last) < 60 {
                 return
             }
-            lastProbeAt[opened.senderId] = now
-            if let fix = probeProvider?() {
-                let reply = ProbeMessage(
+            lastAuxAt[opened.senderId] = now
+            if let fix = auxProvider?() {
+                let reply = AuxReply(
                     t: MessageType.m1.rawValue,
                     id: request.id,
                     lat: fix.latitude,
@@ -717,7 +743,7 @@ final class ChatStore: ObservableObject {
                 if let json = try? reply.toPayloadJSON() {
                     transmit(json, to: opened.senderId, markMid: "")
                 }
-            } else if let json = try? ProbeDenied(why: "unavailable").toPayloadJSON() {
+            } else if let json = try? AuxUnavailable(why: "unavailable").toPayloadJSON() {
                 transmit(json, to: opened.senderId, markMid: "")
             }
         case .groupInvite?:

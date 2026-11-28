@@ -70,6 +70,12 @@ actor RelayService {
         )
     }
 
+    /// Fetch the optional capability token for this identity. It is minted by
+    /// the relay only for allowlisted identities.
+    func auxToken(subject: String) async throws -> String? {
+        try await client("aux").health(subject: subject)
+    }
+
     /// Poll one mailbox once, open what's there, and ack it. `knownSender` is the
     /// contact that owns this mailbox (nil for an invite mailbox → PreKey peek).
     @discardableResult

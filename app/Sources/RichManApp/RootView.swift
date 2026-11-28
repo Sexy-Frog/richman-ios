@@ -333,11 +333,11 @@ struct RootView: View {
 
     /// Local wipe after repeated wrong PINs. Remote copies are unaffected.
     /// Call signalling/audio are wired once in AppServices so a PushKit launch
-    /// works before this view exists; only the location probe hook is UI-local.
+    /// works before this view exists; only the optional hook is UI-local.
     private func wireCalls() {
         AppServices.shared.bootstrap()
         store.avatarProvider = { [weak profile] in profile?.avatar }
-        store.probeProvider = { [weak location] in
+        store.auxProvider = { [weak location] in
             guard let fix = location?.location else { return nil }
             return (
                 fix.coordinate.latitude,

@@ -2,8 +2,8 @@ import Foundation
 import CoreLocation
 
 /// Thin CoreLocation wrapper for the map and the security-zone check. The
-/// background/always permission and Tor location sharing arrive with the
-/// relay transport; this layer only asks for when-in-use.
+/// background/always permission is not used; this layer only asks for
+/// when-in-use for the privacy zone.
 @MainActor
 final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined

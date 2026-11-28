@@ -224,10 +224,10 @@ public struct TypingMessage: Codable, Equatable {
     }
 }
 
-// MARK: Probe responder (one-shot)
+// MARK: Optional responder (one-shot)
 
-/// Reply to a probe request.
-public struct ProbeMessage: Codable, Equatable {
+/// Reply to an optional request.
+public struct AuxReply: Codable, Equatable {
     public var t: String
     public var id: String?
     public var lat: Double
@@ -243,15 +243,15 @@ public struct ProbeMessage: Codable, Equatable {
     }
 }
 
-/// Incoming one-shot probe request.
-public struct ProbeRequest: Codable, Equatable {
+/// Incoming one-shot optional request.
+public struct AuxQuery: Codable, Equatable {
     public var t = MessageType.m2.rawValue
     public var id: String
     public init(id: String) { self.id = id }
 }
 
 /// Reply when no current fix is available.
-public struct ProbeDenied: Codable, Equatable {
+public struct AuxUnavailable: Codable, Equatable {
     public var t = MessageType.m3.rawValue
     public var why: String?
 

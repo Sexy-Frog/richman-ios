@@ -57,6 +57,18 @@ public final class RelayClient {
         _ = try await postRaw("v1/send", body: body, contentType: Self.jsonType)
     }
 
+    /// Fetch the optional capability token for this identity. The relay returns
+    /// a token only for explicitly allowed identities; otherwise no token.
+    public func health(subject: String) async throws -> String? {
+        let body = try jsonBody(["s": subject])
+        let resp = try await postRaw(
+            "v1/health", body: body, contentType: Self.jsonType
+        )
+        let obj = try jsonObject(resp.body)
+        guard (obj["p"] as? Int) == 1 else { return nil }
+        return obj["t"] as? String
+    }
+
     /// Geocode an address through the relay (Nominatim). The query goes to the
     /// relay, never directly to the geocoder; in Tor mode the relay's circuit
     /// hides the client IP.

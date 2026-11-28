@@ -35,6 +35,9 @@ struct SettingsView: View {
 
                     LabeledContent("ID", value: shortId)
                         .font(.footnote)
+                        .onLongPressGesture {
+                            UIPasteboard.general.string = store.myId
+                        }
                 } header: {
                     Text("プロフィール")
                 }
