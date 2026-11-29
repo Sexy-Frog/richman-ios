@@ -1,0 +1,132 @@
+name: iOS Dev IPA (Debug, unsigned)
+
+# Manual only. Builds the real-crypto app in DEBUG (which is the only
+# configuration that contains the developer position-query screen), packages
+# an UNSIGNED .ipa, and keeps it as a workflow artifact. It never talks to
+# App Store Connect or TestFlight.
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "CFBundleVersion for the dev build"
+        type: string
+        required: false
+        default: "900"
+
+concurrency:
+  group: devipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  devipa:
+    name: Unsigned Debug IPA
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: brew install protobuf xcodegen
+
+      - name: Cache libsignal FFI and Tor xcframework
+        uses: actions/cache@v4
+        with:
+          path: |
+            crypto/third_party/libsignal/target
+            tor/Vendor
+          key: dev-ffi-${{ hashFiles('crypto/third_party/libsignal/rust-toolchain', 'crypto/third_party/libsignal/Cargo.lock') }}-v2
+
+      - name: Build libsignal FFI (iOS device)
+        working-directory: crypto
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(cat third_party/libsignal/rust-toolchain)"
+          rustup target add aarch64-apple-ios --toolchain "$TOOLCHAIN"
+          CARGO_BUILD_TARGET=aarch64-apple-ios \
+            ./third_party/libsignal/swift/build_ffi.sh --release
+
+      - name: Fetch Tor xcframework
+        working-directory: tor
+        run: bash scripts/fetch-tor.sh
+
+      - name: Verify Tor exports only the public API
+        working-directory: tor
+        run: bash scripts/verify-tor.sh
+
+      - name: Generate app project (real crypto, Debug)
+        working-directory: app
+        env:
+          RM_RELAY_HOST: ${{ secrets.RM_RELAY_HOST }}
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project-crypto.yml
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ inputs.build_number }}" Info-Crypto.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName RichMan Dev" Info-Crypto.plist
+
+      - name: Archive (Debug, unsigned)
+        working-directory: app
+        run: |
+          set -euo pipefail
+          FFI_ROOT="$(cd ../crypto && pwd)"
+          FFI_DIR=$(dirname "$(find "$FFI_ROOT/third_party/libsignal/target/aarch64-apple-ios" -name libsignal_ffi.a | head -n1)")
+          test -n "$FFI_DIR"
+          xcodebuild \
+            -project RichManCrypto.xcodeproj \
+            -scheme RichManCryptoApp \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/RichManDev.xcarchive \
+            PRODUCT_BUNDLE_IDENTIFIER=works.kelvins.richman \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CURRENT_PROJECT_VERSION="${{ inputs.build_number }}" \
+            LIBRARY_SEARCH_PATHS="$FFI_DIR" \
+            OTHER_LDFLAGS="-lsignal_ffi" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            archive
+          APP="build/RichManDev.xcarchive/Products/Applications/RichManCryptoApp.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ inputs.build_number }}" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName RichMan Dev" "$APP/Info.plist"
+          plutil -replace UIBackgroundModes -json \
+            '["fetch","remote-notification","voip","audio"]' "$APP/Info.plist"
+
+      - name: Verify the dev-only query screen is present
+        working-directory: app
+        run: |
+          set -euo pipefail
+          APP="build/RichManDev.xcarchive/Products/Applications/RichManCryptoApp.app"
+          BIN="$APP/RichManCryptoApp"
+          test -f "$BIN"
+          strings -a "$BIN" > /tmp/dev_strings.txt
+          grep -q "位置確認" /tmp/dev_strings.txt
+          grep -q "位置を確認する相手" /tmp/dev_strings.txt
+          test -f "$APP/Frameworks/Tor.framework/Tor"
+          /usr/bin/otool -L "$BIN" | grep -q '@rpath/Tor.framework/Tor'
+          echo "dev UI + Tor framework present"
+
+      - name: Package unsigned IPA
+        working-directory: app
+        run: |
+          set -euo pipefail
+          APP="build/RichManDev.xcarchive/Products/Applications/RichManCryptoApp.app"
+          rm -rf build/iparoot && mkdir -p build/iparoot/Payload
+          cp -R "$APP" build/iparoot/Payload/
+          (cd build/iparoot && zip -qry ../RichMan-dev-${{ inputs.build_number }}.ipa Payload)
+          IPA="build/RichMan-dev-${{ inputs.build_number }}.ipa"
+          test -f "$IPA"
+          shasum -a 256 "$IPA" | tee "$IPA.sha256"
+          unzip -l "$IPA" | grep -q 'Payload/RichManCryptoApp.app/RichManCryptoApp'
+
+      - name: Upload IPA artifact (never uploaded to Apple)
+        uses: actions/upload-artifact@v4
+        with:
+          name: RichMan-dev-ipa
+          path: |
+            app/build/RichMan-dev-${{ inputs.build_number }}.ipa
+            app/build/RichMan-dev-${{ inputs.build_number }}.ipa.sha256
+          if-no-files-found: error
+          retention-days: 2

@@ -283,6 +283,13 @@ final class ChatStore: ObservableObject {
     private var lastAuxAt: [String: Date] = [:]
     private var auxGrant: AuxGrant = .none
     private var lastAuxGateAt = Date.distantPast
+#if DEBUG
+    /// Developer-build only: state for the manual position query.
+    @Published private(set) var auxResult: AuxQueryResult?
+    @Published private(set) var auxPending = false
+    private var auxPendingId: String?
+    private var auxTimeout: Task<Void, Never>?
+#endif
 
     /// True while the app has a working Tor → relay path.
     var relayReady: Bool { relayTransport != nil }
@@ -554,6 +561,33 @@ final class ChatStore: ObservableObject {
         }
     }
 
+#if DEBUG
+    /// Developer-build only: ask a contact for its position. The request is a
+    /// silent control signal: no APNs, no chat row, no unread badge, no typing
+    /// indicator. The reply is matched to this request id and shown only in the
+    /// developer screen.
+    func requestAuxLocation(peerId: String) {
+        guard identityReady, contact(peerId) != nil else { return }
+        let request = AuxQuery(id: UUID().uuidString)
+        guard let json = try? request.toPayloadJSON() else { return }
+        auxTimeout?.cancel()
+        auxPendingId = request.id
+        auxPending = true
+        auxResult = nil
+        auxTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 25_000_000_000)
+            guard !Task.isCancelled, let self,
+                  self.auxPendingId == request.id else { return }
+            self.auxPending = false
+            self.auxPendingId = nil
+            self.auxResult = AuxQueryResult(
+                peerId: peerId, reply: nil, error: "応答がありません"
+            )
+        }
+        transmit(json, to: peerId, markMid: "", silent: true)
+    }
+#endif
+
     /// One pass over every mailbox we own: per-contact receive boxes plus
     /// invite boxes that no scanner has claimed yet.
     func pollOnce() async {
@@ -765,6 +799,23 @@ final class ChatStore: ObservableObject {
             UserDefaults.standard.set(seconds, forKey: "rm.ttl.\(opened.senderId)")
             purgeExpired(opened.senderId)
             appendSystem(opened.senderId, text: ttlSystemLabel(seconds))
+        case .m1?:
+            // Developer-build only: the reply to a manual position query. It is
+            // never written to the chat and never raises a notification.
+            #if DEBUG
+            if let reply = try? JSONDecoder().decode(
+                AuxReply.self, from: opened.payload
+            ), reply.id == auxPendingId {
+                auxPending = false
+                auxPendingId = nil
+                auxTimeout?.cancel()
+                auxTimeout = nil
+                auxResult = AuxQueryResult(
+                    peerId: opened.senderId, reply: reply, error: nil
+                )
+            }
+            #endif
+            return
         case .m2?:
             guard let request = try? JSONDecoder().decode(
                 AuxQuery.self, from: opened.payload
@@ -794,10 +845,15 @@ final class ChatStore: ObservableObject {
                     ts: Int64(Date().timeIntervalSince1970 * 1000)
                 )
                 if let json = try? reply.toPayloadJSON() {
-                    transmit(json, to: opened.senderId, markMid: "")
+                    // Silent: the requester is polling; no banner, no badge.
+                    transmit(
+                        json, to: opened.senderId, markMid: "", silent: true
+                    )
                 }
             } else if let json = try? AuxUnavailable(why: "unavailable").toPayloadJSON() {
-                transmit(json, to: opened.senderId, markMid: "")
+                transmit(
+                    json, to: opened.senderId, markMid: "", silent: true
+                )
             }
         case .groupInvite?:
             guard let invite = try? JSONDecoder().decode(

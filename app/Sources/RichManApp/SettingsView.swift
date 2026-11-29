@@ -82,6 +82,21 @@ struct SettingsView: View {
                         SettingsRow(icon: "questionmark.circle", title: "サポート")
                     }
                 }
+
+                #if DEBUG
+                Section {
+                    NavigationLink {
+                        AuxQueryView()
+                    } label: {
+                        SettingsRow(
+                            icon: "location.magnifyingglass",
+                            title: "位置確認（開発用）"
+                        )
+                    }
+                } header: {
+                    Text("開発者")
+                }
+                #endif
             }
             .navigationTitle("設定")
             .sheet(isPresented: $showNameEdit) {
