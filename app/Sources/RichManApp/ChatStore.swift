@@ -91,24 +91,33 @@ final class ChatStore: ObservableObject {
         if let saved = UserDefaults.standard.stringArray(forKey: hiddenKey) {
             self.hiddenIds = Set(saved)
         }
-        if persistenceEnabled { loadFromDisk() }
+        if persistenceEnabled { loadFromDisk() } else { loaded = true }
         DemoData.seed(into: self)
         seedOfficialIfNeeded()
         let stored = UserDefaults.standard.object(forKey: "rm.retentionDays") as? Int
         purgeOldMessages(days: stored ?? 30)
-        loaded = true
     }
 
     // MARK: sealed local persistence
 
     private func loadFromDisk() {
-        guard persistenceEnabled, let state = LocalStore.load() else { return }
-        contacts = state.contacts
-        groups = state.groups
-        messagesByPeer = state.messages
-        groupMessages = state.groupMessages
-        pendingBoxes = Set(state.pendingBoxes)
-        blockedIds = Set(state.blocked)
+        guard persistenceEnabled else { return }
+        switch LocalStore.load() {
+        case .loaded(let state):
+            contacts = state.contacts
+            groups = state.groups
+            messagesByPeer = state.messages
+            groupMessages = state.groupMessages
+            pendingBoxes = Set(state.pendingBoxes)
+            blockedIds = Set(state.blocked)
+            loaded = true
+        case .empty:
+            loaded = true
+        case .unavailable:
+            // The sealed file is there but cannot be opened right now (device
+            // locked). Leave persistence off so it is never overwritten.
+            loaded = false
+        }
     }
 
     /// Snapshot kept while the app is PIN-locked so an incoming CallKit call
@@ -141,12 +150,14 @@ final class ChatStore: ObservableObject {
     func restoreSensitiveState() {
         guard persistenceEnabled, !loaded else { return }
         loadFromDisk()
+        // Storage still unavailable (device locked): keep the in-memory state
+        // empty and persistence off rather than replacing the sealed file.
+        guard loaded else { return }
         if blockedIds.isEmpty,
            let saved = UserDefaults.standard.stringArray(forKey: blockedKey) {
             blockedIds = Set(saved)
         }
         seedOfficialIfNeeded()
-        loaded = true
         callContacts.removeAll()
         if !pendingCallRecords.isEmpty {
             for record in pendingCallRecords {
@@ -190,6 +201,42 @@ final class ChatStore: ObservableObject {
     }
 
     var myId: String { crypto.myId }
+
+    /// False when the real crypto provider could not be opened (the device was
+    /// locked before the first unlock since boot). While false the store must
+    /// not read, write, poll or register: that would replace the sealed state
+    /// or the relay push mapping with an empty one.
+    var identityReady: Bool { !CryptoProviderFactory.isPlaceholder(crypto) }
+
+    /// Called after the device becomes usable again (first unlock). Picks up
+    /// the real identity and the sealed state without requiring a relaunch, so
+    /// a call that woke the app on the lock screen can finish normally.
+    @discardableResult
+    func recoverAfterUnlock() -> Bool {
+        if !identityReady {
+            guard let real = CryptoProviderFactory.makeAvailable() else {
+                return false
+            }
+            crypto = real
+            loaded = false
+            contacts.removeAll()
+            groups.removeAll()
+            messagesByPeer.removeAll()
+            groupMessages.removeAll()
+            pendingBoxes.removeAll()
+        } else if loaded {
+            return true
+        }
+        guard !loaded else { return true }
+        loadFromDisk()
+        guard loaded else { return false }
+        seedOfficialIfNeeded()
+        if blockedIds.isEmpty,
+           let saved = UserDefaults.standard.stringArray(forKey: blockedKey) {
+            blockedIds = Set(saved)
+        }
+        return true
+    }
 
     var totalUnread: Int {
         contacts.reduce(0) { $0 + $1.unread }
@@ -300,11 +347,13 @@ final class ChatStore: ObservableObject {
         guard alert != nil || voip != nil, let service = relayService() else { return }
         Task {
             if let alert {
-                try? await service.registerPush(token: alert, boxes: [])
+                try? await service.registerPush(
+                    token: alert, boxes: [], clear: true
+                )
             }
             if let voip {
                 try? await service.registerPush(
-                    token: voip, boxes: [], kind: "voip"
+                    token: voip, boxes: [], kind: "voip", clear: true
                 )
             }
             pushRegistered = false
@@ -315,15 +364,17 @@ final class ChatStore: ObservableObject {
     /// Re-register when the set of receive mailboxes changes (new contact,
     /// invite box claimed, new per-contact box). The relay keeps this mapping
     /// in memory, so a stale mapping means no notification while the app is
-    /// closed.
+    /// closed. Never registers an empty set: a launch whose sealed state could
+    /// not be read must not clear the relay's existing mapping.
     private func registerPushIfNeeded(force: Bool = false) {
         refreshEventBoxes()
-        guard pushToken != nil || voipToken != nil,
+        guard loaded, identityReady,
+              pushToken != nil || voipToken != nil,
               let service = relayService() else { return }
         let boxes = Set(
             contacts.filter { !$0.official }.compactMap(\.recvBox)
         ).union(pendingBoxes)
-        if boxes.isEmpty && !force { return }
+        guard !boxes.isEmpty else { return }
         if !force, boxes == lastRegisteredBoxes,
            Date().timeIntervalSince(lastPushRegisterAt) < 600 {
             return
@@ -470,7 +521,7 @@ final class ChatStore: ObservableObject {
     /// Poll exactly one receive mailbox (used by PushKit when the app was
     /// woken for a call and no UI poll loop is running).
     func pollBox(_ boxText: String) async {
-        guard !polling, let service = relayService(),
+        guard !polling, identityReady, let service = relayService(),
               let box = try? Base64URL.decode(boxText), box.count == 32 else {
             return
         }
@@ -506,7 +557,7 @@ final class ChatStore: ObservableObject {
     /// One pass over every mailbox we own: per-contact receive boxes plus
     /// invite boxes that no scanner has claimed yet.
     func pollOnce() async {
-        guard !polling else { return }
+        guard !polling, identityReady else { return }
         polling = true
         defer { polling = false }
         guard let service = relayService() else { return }
@@ -1150,7 +1201,7 @@ final class ChatStore: ObservableObject {
         voip: Bool = false,
         completion: (() -> Void)? = nil
     ) {
-        guard let peer = contact(peerId),
+        guard identityReady, let peer = contact(peerId),
               let boxText = peer.box,
               let box = try? Base64URL.decode(boxText), box.count == 32,
               let service = relayService(),
@@ -1511,7 +1562,7 @@ final class ChatStore: ObservableObject {
         // Security-zone action while the app is PIN-locked: operate on the
         // sealed file directly instead of the (intentionally empty) memory.
         if persistenceEnabled, !loaded {
-            guard var state = LocalStore.load() else { return }
+            guard var state = LocalStore.loadState() else { return }
             let keep = state.contacts.first { $0.official }?.id
             state.messages = state.messages.filter { $0.key == keep }
             state.groupMessages.removeAll()
@@ -1543,7 +1594,7 @@ final class ChatStore: ObservableObject {
     /// edits the sealed file when the in-memory state is suspended.
     func clearAllContacts() {
         if persistenceEnabled, !loaded {
-            guard var state = LocalStore.load() else { return }
+            guard var state = LocalStore.loadState() else { return }
             let keep = state.contacts.first { $0.official }?.id
             state.contacts.removeAll { !$0.official }
             state.messages = state.messages.filter { $0.key == keep }

@@ -98,6 +98,7 @@ final class AppServices {
     @MainActor
     func pollInBackground() async {
         guard let store, lock?.locked == false else { return }
+        _ = store.recoverAfterUnlock()
         guard let factory = transportFactory() else {
             scheduleRefresh()
             return
@@ -115,6 +116,9 @@ final class AppServices {
     @MainActor
     func handleVoIPCall(box: String?) async {
         guard store != nil else { return }
+        // If the device has been unlocked since this process started, pick up
+        // the real identity/state before trying to decrypt the offer.
+        _ = store.recoverAfterUnlock()
         guard let factory = transportFactory() else { return }
         if !store.relayReady {
             store.attachRelayFactory(factory, startPolling: false)
@@ -135,6 +139,17 @@ final class AppServices {
             store.attachRelayFactory(factory, startPolling: false)
         }
         store.rejectUnfetchedCall(box: box)
+    }
+
+    /// The process may have been started by a call push while the device was
+    /// locked, before the Keychain key material was readable. Once protected
+    /// data is available, swap the real identity in and reload the sealed
+    /// state without requiring a relaunch.
+    @discardableResult
+    @MainActor
+    func recoverAfterUnlock() -> Bool {
+        guard let store else { return false }
+        return store.recoverAfterUnlock()
     }
 
     /// Direct HTTPS unless the user opted into the high-anonymity Tor path.

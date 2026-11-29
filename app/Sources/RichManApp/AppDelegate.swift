@@ -16,6 +16,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         UNUserNotificationCenter.current().delegate = self
         NotificationManager.shared.registerIfAuthorized()
+        // A call push can start the process while the device is locked, before
+        // the sealed key material is readable. Recover as soon as it is.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                _ = AppServices.shared.recoverAfterUnlock()
+            }
+        }
         return true
     }
 

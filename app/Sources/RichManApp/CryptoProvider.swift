@@ -27,7 +27,27 @@ enum CryptoProviderFactory {
     /// Why the real provider fell back to the mock (DEBUG/E2E diagnostics).
     static var lastError: String?
 
-    static func make() -> CryptoProvider {
+    /// True for the shipping target, where a throwaway identity must never be
+    /// substituted for the user's real one.
+    static var requiresRealIdentity: Bool {
+        #if REAL_CRYPTO
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    static func isPlaceholder(_ provider: CryptoProvider) -> Bool {
+        #if REAL_CRYPTO
+        return provider is MockCryptoProvider
+        #else
+        _ = provider
+        return false
+        #endif
+    }
+
+    /// The real provider, or nil when its key material is not readable yet.
+    static func makeAvailable() -> CryptoProvider? {
         #if REAL_CRYPTO
         do {
             return try LibSignalCryptoProvider()
@@ -36,9 +56,24 @@ enum CryptoProviderFactory {
             #if DEBUG
             NSLog("RichManCrypto init failed")
             #endif
+            return nil
         }
+        #else
+        return nil
         #endif
+    }
+
+    static func make() -> CryptoProvider {
+        if let real = makeAvailable() { return real }
+        #if !REAL_CRYPTO
         return MockCryptoProvider()
+        #else
+        // The placeholder cannot send or decrypt; ChatStore keeps persistence
+        // and relay traffic off until `recoverAfterUnlock()` swaps the real
+        // provider in. Never mint a random identity here: it would look like
+        // an empty account and could overwrite the sealed state.
+        return MockCryptoProvider()
+        #endif
     }
 }
 

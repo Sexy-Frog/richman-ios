@@ -23,7 +23,6 @@ final class CallKitManager: NSObject {
     private var generation = 0
     private var started = false
     private var pendingBox: String?
-    private var answeredFromSystem = false
     private var handoffFromApp = false
 
     var isRinging: Bool { activeSystemCall }
@@ -63,7 +62,7 @@ final class CallKitManager: NSObject {
     /// ringing. Dismiss the system ringing call; the app's audio engine owns
     /// the call from here.
     func answerFromApp() {
-        guard !answeredFromSystem, activeSystemCall else { return }
+        guard activeSystemCall else { return }
         activeSystemCall = false
         pendingBox = nil
         handoffFromApp = true
@@ -209,9 +208,9 @@ extension CallKitManager: CXProviderDelegate {
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         action.fulfill()
         let answeredGeneration = generation
-        answeredFromSystem = true
+        // The encrypted offer may not be decrypted yet (the app was just
+        // launched by the push). `acceptWhenOffered` connects as soon as it is.
         AppServices.shared.calls?.acceptFromSystem()
-        answeredFromSystem = false
         // If the encrypted offer never arrives (offline / terminated before the
         // fetch), do not leave the caller ringing forever.
         Task { @MainActor in

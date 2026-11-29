@@ -34,10 +34,29 @@ final class LockStore: ObservableObject {
             forKey: duressLengthKey
         )
         duressLength = storedDuressLength >= 4 ? storedDuressLength : nil
-        locked = hasPIN
+        // A locked device cannot read the verifier. Treat that as "a PIN may
+        // be set" so a call wakeup on the lock screen can never open the app
+        // without asking for it.
+        locked = storedHash(account: account) != nil
+            || keychainUnavailable(account: account)
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "rm.locked") { locked = true }
         #endif
+    }
+
+    /// True when the item exists but its data is inaccessible right now
+    /// (device locked). A missing item is not an error.
+    private func keychainUnavailable(account: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account + "2",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        return status == errSecInteractionNotAllowed
     }
 
     var hasPIN: Bool { storedHash(account: account) != nil }

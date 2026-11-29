@@ -8,12 +8,26 @@ import LibSignalClient
 public enum KeychainKey {
     public enum KeyError: Error { case keychain(OSStatus) }
 
+    /// Readable after the first unlock since boot so a call that arrives while
+    /// the device is locked can still be decrypted. Never leaves this device.
+    private static let accessibility =
+        kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
     public static func loadOrCreate(
         service: String = "works.kelvins.richman.signal",
         account: String = "store-key"
     ) throws -> SymmetricKey {
-        if let data = load(service: service, account: account) {
+        let result = load(service: service, account: account)
+        switch result {
+        case .success(let data):
+            migrate(service: service, account: account)
             return SymmetricKey(data: data)
+        case .failure(let status):
+            // Never replace an existing key just because it is temporarily
+            // unreadable (locked device): that would destroy the store.
+            guard status == errSecItemNotFound else {
+                throw KeyError.keychain(status)
+            }
         }
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
@@ -21,7 +35,9 @@ public enum KeychainKey {
         return key
     }
 
-    private static func load(service: String, account: String) -> Data? {
+    private static func load(
+        service: String, account: String
+    ) -> Result<Data, OSStatus> {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -30,10 +46,25 @@ public enum KeychainKey {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else {
-            return nil
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data else {
+            return .failure(status == errSecSuccess ? errSecParam : status)
         }
-        return item as? Data
+        return .success(data)
+    }
+
+    /// Items created by older builds were only readable while unlocked; move
+    /// them to the call-friendly class on the first foreground run.
+    private static func migrate(service: String, account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        let attributes: [String: Any] = [
+            kSecAttrAccessible as String: accessibility,
+        ]
+        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     }
 
     /// Destroys the store key so no ciphertext (including backups) can ever be
@@ -59,7 +90,7 @@ public enum KeychainKey {
         SecItemDelete(query as CFDictionary)
         var attributes = query
         attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        attributes[kSecAttrAccessible as String] = accessibility
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeyError.keychain(status) }
     }
@@ -70,6 +101,12 @@ public enum CryptoIdentityFactory {
         let pair = IdentityKeyPair.generate()
         return (pair.serialize(), UInt32.random(in: 1...16380))
     }
+}
+
+public enum SealedFileKeyStoreError: Error {
+    /// The file exists but cannot be opened right now (locked device) or its
+    /// contents do not match this key. Never overwritten automatically.
+    case unreadable
 }
 
 /// `KeyStoreBackend` backed by a single SealedBox-encrypted file. All libsignal
@@ -84,10 +121,18 @@ public final class SealedFileKeyStore: KeyStoreBackend {
     public init(url: URL, key: SymmetricKey) throws {
         self.url = url
         self.box = SealedBox(key: key)
-        if let sealed = try? Data(contentsOf: url),
-           let plain = try? box.open(sealed),
-           let obj = try? JSONSerialization.jsonObject(with: plain) as? [String: String] {
+        if FileManager.default.fileExists(atPath: url.path) {
+            // A failed read must never mint a new identity: the file may simply
+            // be unavailable while the device is locked, and replacing it would
+            // silently orphan every existing session and mailbox.
+            guard let sealed = try? Data(contentsOf: url),
+                  let plain = try? box.open(sealed),
+                  let obj = try? JSONSerialization.jsonObject(with: plain)
+                      as? [String: String] else {
+                throw SealedFileKeyStoreError.unreadable
+            }
             state = obj
+            applyProtection()
         } else {
             let generated = CryptoIdentityFactory.generate()
             state = [
@@ -96,6 +141,17 @@ public final class SealedFileKeyStore: KeyStoreBackend {
             ]
             try persist(state)
         }
+    }
+
+    /// The store must stay readable while the device is locked so an incoming
+    /// call can be decrypted after the first unlock since boot.
+    private func applyProtection() {
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: url.path
+        )
+        #endif
     }
 
     private func persist(_ snapshot: [String: String]) throws {
@@ -107,7 +163,7 @@ public final class SealedFileKeyStore: KeyStoreBackend {
         )
         var options: Data.WritingOptions = [.atomic]
         #if os(iOS)
-        options.insert(.completeFileProtection)
+        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
         #endif
         try sealed.write(to: url, options: options)
         #if os(iOS)

@@ -254,19 +254,34 @@ final class CallStore: ObservableObject {
                 self.finish(error: "マイクの権限がありません")
                 return
             }
-            do {
-                let engine = CallAudioEngine(rate: self.negotiatedRate)
-                // The tap fires on the realtime audio thread; hop back to the
-                // main actor before touching @Published state or the relay.
-                engine.onChunk = { [weak self] chunk in
-                    Task { @MainActor in self?.sendAudio(chunk) }
-                }
-                try engine.start(speaker: self.speaker)
-                self.audio = engine
-            } catch {
-                self.send(CallSignal(t: MessageType.callEnd.rawValue,
-                                     id: self.callId, why: "audio"))
-                self.finish(error: "通話を開始できませんでした")
+            self.startAudio(attempt: 0)
+        }
+    }
+
+    /// Start capture/playback. When the call was answered from the system UI
+    /// CallKit may still be deactivating its audio session for a moment, so a
+    /// failed activation is retried instead of ending the call immediately.
+    private func startAudio(attempt: Int) {
+        guard phase == .active else { return }
+        do {
+            let engine = CallAudioEngine(rate: negotiatedRate)
+            // The tap fires on the realtime audio thread; hop back to the main
+            // actor before touching @Published state or the relay.
+            engine.onChunk = { [weak self] chunk in
+                Task { @MainActor in self?.sendAudio(chunk) }
+            }
+            try engine.start(speaker: speaker)
+            audio = engine
+        } catch {
+            guard attempt < 5 else {
+                send(CallSignal(t: MessageType.callEnd.rawValue,
+                                id: callId, why: "audio"))
+                finish(error: "通話を開始できませんでした")
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                [weak self] in
+                self?.startAudio(attempt: attempt + 1)
             }
         }
     }
@@ -348,8 +363,19 @@ final class CallStore: ObservableObject {
     }
 
     private func ensureMic(_ completion: @escaping (Bool) -> Void) {
-        AVAudioApplication.requestRecordPermission { granted in
-            DispatchQueue.main.async { completion(granted) }
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted:
+            completion(true)
+        case .denied:
+            completion(false)
+        case .undetermined:
+            // A lock-screen answer cannot present the permission prompt; it is
+            // requested the first time the app is used in the foreground.
+            AVAudioApplication.requestRecordPermission { granted in
+                DispatchQueue.main.async { completion(granted) }
+            }
+        @unknown default:
+            completion(false)
         }
     }
 }

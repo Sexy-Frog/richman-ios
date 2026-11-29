@@ -58,15 +58,17 @@ actor RelayService {
     }
 
     /// Register the APNs or PushKit token for all receive mailboxes in one
-    /// request. An empty list is valid and unregisters every mailbox.
+    /// request. An empty list without `clear` is ignored by the relay; pass
+    /// `clear` when the account is being reset.
     func registerPush(
         token: String,
         boxes: [String],
-        kind: String = "alert"
+        kind: String = "alert",
+        clear: Bool = false
     ) async throws {
         guard !token.isEmpty else { return }
         try await client("push").registerPush(
-            token: token, boxes: boxes, kind: kind
+            token: token, boxes: boxes, kind: kind, clear: clear
         )
     }
 

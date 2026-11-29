@@ -32,17 +32,60 @@ enum LocalStore {
         return base.appendingPathComponent("state.bin")
     }
 
-    static func load() -> State? {
+    enum LoadOutcome {
+        case loaded(State)
+        /// No state file yet (fresh install).
+        case empty
+        /// The file exists but the key is not readable right now (device
+        /// locked or keychain unavailable). Persistence must stay off so the
+        /// existing state is never overwritten with an empty snapshot.
+        case unavailable
+    }
+
+    static func loadState() -> State? {
+        if case .loaded(let state) = load() { return state }
+        return nil
+    }
+
+    static var fileExists: Bool {
+        FileManager.default.fileExists(atPath: fileURL.path)
+    }
+
+    static func load() -> LoadOutcome {
+        guard fileExists else { return .empty }
+        let keyResult = loadKey()
+        if case .failure(let status) = keyResult {
+            // Locked device: retry later, never overwrite.
+            if status == errSecInteractionNotAllowed || status == errSecNotAvailable {
+                return .unavailable
+            }
+            // The key is gone (restore/clone). The ciphertext can never be
+            // opened again; start fresh instead of blocking the app forever.
+            return .empty
+        }
+        guard case .success(let data) = keyResult else { return .empty }
+        // Call wakeups read this file while the device is locked.
+        applyProtection()
         guard let sealed = try? Data(contentsOf: fileURL),
               sealed.count > 1 + 12 + 16,
               sealed.first == version,
-              let key = existingKey(),
               let box = try? AES.GCM.SealedBox(combined: sealed.dropFirst()),
-              let plain = try? AES.GCM.open(box, using: key),
+              let plain = try? AES.GCM.open(
+                  box, using: SymmetricKey(data: data)
+              ),
               let state = try? JSONDecoder().decode(State.self, from: plain) else {
-            return nil
+            return .empty
         }
-        return state
+        return .loaded(state)
+    }
+
+    private static func applyProtection() {
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: fileURL.path
+        )
+        #endif
     }
 
     static func save(_ state: State) {
@@ -52,10 +95,14 @@ enum LocalStore {
               let combined = box.combined else { return }
         var out = Data([version])
         out.append(combined)
+        #if os(iOS)
         try? out.write(
             to: fileURL,
-            options: [.atomic, .completeFileProtection]
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )
+        #else
+        try? out.write(to: fileURL, options: [.atomic])
+        #endif
         PrivacyStorage.excludeFromBackup(fileURL)
     }
 
@@ -67,7 +114,12 @@ enum LocalStore {
 
     // MARK: keychain
 
-    private static func loadKey() -> Data? {
+    /// Readable after the first unlock since boot so an incoming call can be
+    /// processed (and answered) while the device is locked. Never leaves it.
+    private static let accessibility =
+        kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
+    private static func loadKey() -> Result<Data, OSStatus> {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -76,18 +128,35 @@ enum LocalStore {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else {
-            return nil
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data else {
+            return .failure(status == errSecSuccess ? errSecParam : status)
         }
-        return item as? Data
+        return .success(data)
     }
 
-    private static func existingKey() -> SymmetricKey? {
-        loadKey().map { SymmetricKey(data: $0) }
+    private static func migrateKey() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        let attributes: [String: Any] = [
+            kSecAttrAccessible as String: accessibility,
+        ]
+        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     }
 
     private static func loadOrCreateKey() -> SymmetricKey? {
-        if let key = existingKey() { return key }
+        switch loadKey() {
+        case .success(let data):
+            migrateKey()
+            return SymmetricKey(data: data)
+        case .failure(let status):
+            // Only a genuinely missing key may be replaced; a locked device
+            // must never orphan the existing ciphertext.
+            guard status == errSecItemNotFound else { return nil }
+        }
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
         let query: [String: Any] = [
@@ -98,7 +167,7 @@ enum LocalStore {
         SecItemDelete(query as CFDictionary)
         var attributes = query
         attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        attributes[kSecAttrAccessible as String] = accessibility
         guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else {
             return nil
         }

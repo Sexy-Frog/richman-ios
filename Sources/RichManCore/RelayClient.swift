@@ -102,10 +102,12 @@ public final class RelayClient {
     public func registerPush(
         token: String,
         boxes: [String],
-        kind: String = "alert"
+        kind: String = "alert",
+        clear: Bool = false
     ) async throws {
         var payload: [String: Any] = ["token": token, "boxes": boxes]
         if kind != "alert" { payload["kind"] = kind }
+        if clear { payload["clear"] = true }
         let body = try jsonBody(payload)
         _ = try await postRaw("v1/push/register", body: body, contentType: Self.jsonType)
     }
