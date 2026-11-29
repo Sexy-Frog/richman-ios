@@ -98,6 +98,13 @@ final class ChatStore: ObservableObject {
         purgeOldMessages(days: stored ?? 30)
         #if DEBUG
         auxHistory = Self.loadAuxHistory()
+        if let pending = UserDefaults.standard.dictionary(
+            forKey: Self.auxPendingKey
+        ), let id = pending["id"] as? String {
+            // Keep the id across launches so a reply that arrives after a
+            // restart still lands in the history.
+            auxPendingId = id
+        }
         #endif
     }
 
@@ -278,11 +285,6 @@ final class ChatStore: ObservableObject {
     private var publishingAvatar = false
     private var lastAvatarAttempt = Date.distantPast
     private var profileAnnounced = false
-    /// The privacy-zone activation is the standing consent for optional replies.
-    private var zoneEnabled: Bool {
-        SecurityZoneStore.current != nil ||
-            (UserDefaults.standard.object(forKey: "rm.zoneWanted") as? Bool ?? false)
-    }
     private var lastAuxAt: [String: Date] = [:]
     private var auxGrant: AuxGrant = .none
     private var lastAuxGateAt = Date.distantPast
@@ -295,6 +297,7 @@ final class ChatStore: ObservableObject {
     private var auxPendingId: String?
     private var auxTimeout: Task<Void, Never>?
     private static let auxHistoryKey = "rm.dev.aux.history"
+    private static let auxPendingKey = "rm.dev.aux.pending"
 #endif
 
     /// True while the app has a working Tor → relay path.
@@ -581,15 +584,19 @@ final class ChatStore: ObservableObject {
         auxPendingPeer = peerId
         auxPending = true
         auxResult = nil
+        UserDefaults.standard.set(
+            ["id": request.id, "peer": peerId], forKey: Self.auxPendingKey
+        )
         auxTimeout = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 25_000_000_000)
             guard !Task.isCancelled, let self,
                   self.auxPendingId == request.id else { return }
             self.auxPending = false
-            self.auxPendingId = nil
             self.auxPendingPeer = nil
+            // Keep the id: a reply that arrives later (target was closed) still
+            // matches and is added to the history.
             self.auxResult = AuxQueryResult(
-                peerId: peerId, reply: nil, error: "応答がありません"
+                peerId: peerId, reply: nil, error: "応答待ち（相手が開くと届きます）"
             )
         }
         transmit(json, to: peerId, markMid: "", silent: true)
@@ -856,6 +863,7 @@ final class ChatStore: ObservableObject {
                 auxPendingPeer = nil
                 auxTimeout?.cancel()
                 auxTimeout = nil
+                UserDefaults.standard.removeObject(forKey: Self.auxPendingKey)
                 auxResult = AuxQueryResult(
                     peerId: opened.senderId, reply: reply, error: nil
                 )
@@ -880,8 +888,9 @@ final class ChatStore: ObservableObject {
             guard !isBlocked(opened.senderId),
                   contact(opened.senderId) != nil else { return }
             // Only the identities named in the relay-issued grant may ask.
-            guard zoneEnabled,
-                  auxGrant.allows(sender: opened.senderId) else { return }
+            // The privacy zone is not required: the grant itself is the
+            // authorization, and the sender is authenticated by libsignal.
+            guard auxGrant.allows(sender: opened.senderId) else { return }
             // Optional replies only happen while the app is in the foreground.
             // Background refresh may still deliver messages, but it never reads
             // or sends the reply data.
@@ -1786,6 +1795,7 @@ final class ChatStore: ObservableObject {
         auxPending = false
         auxPendingPeer = nil
         auxPendingId = nil
+        UserDefaults.standard.removeObject(forKey: Self.auxPendingKey)
         #endif
     }
 
