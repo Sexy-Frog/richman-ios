@@ -126,7 +126,7 @@ final class CallKitManager: NSObject {
             let update = CXCallUpdate()
             update.remoteHandle = CXHandle(type: .generic, value: "RichMan")
             update.localizedCallerName = "RichMan"
-            provider?.reportNewIncomingCall(with: callUUID, update: update) { _ in }
+            provider.reportNewIncomingCall(with: callUUID, update: update) { _ in }
             Task { @MainActor in
                 await AppServices.shared.handleVoIPCall(box: box)
             }
