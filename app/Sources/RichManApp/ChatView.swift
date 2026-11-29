@@ -15,6 +15,10 @@ struct ChatView: View {
     @State private var replyTo: ChatMessage?
     @FocusState private var composerFocused: Bool
     @State private var showReport = false
+    #if DEBUG
+    @State private var showDevLocation = false
+    @State private var showDevHistory = false
+    #endif
     @State private var showTTL = false
     @State private var showProfile = false
     @State private var confirmRemove = false
@@ -174,11 +178,41 @@ struct ChatView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
+                #if DEBUG
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("位置を取得", systemImage: "location.fill") {
+                            showDevLocation = true
+                        }
+                        Button(
+                            "位置履歴",
+                            systemImage: "clock.arrow.circlepath"
+                        ) {
+                            showDevHistory = true
+                        }
+                    } label: {
+                        Image(systemName: "ladybug")
+                    }
+                    .accessibilityLabel("開発者メニュー")
+                }
+                #endif
             }
         }
         .sheet(isPresented: $showReport) {
             ReportSheet(contact: contact).environmentObject(store)
         }
+        #if DEBUG
+        .sheet(isPresented: $showDevLocation) {
+            AuxLiveResultView(peerId: contact.id)
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showDevHistory) {
+            NavigationStack {
+                AuxHistoryView(peerId: contact.id)
+                    .environmentObject(store)
+            }
+        }
+        #endif
         .confirmationDialog(
             "トークを削除しますか？",
             isPresented: $confirmClearChat,

@@ -96,6 +96,9 @@ final class ChatStore: ObservableObject {
         seedOfficialIfNeeded()
         let stored = UserDefaults.standard.object(forKey: "rm.retentionDays") as? Int
         purgeOldMessages(days: stored ?? 30)
+        #if DEBUG
+        auxHistory = Self.loadAuxHistory()
+        #endif
     }
 
     // MARK: sealed local persistence
@@ -287,8 +290,11 @@ final class ChatStore: ObservableObject {
     /// Developer-build only: state for the manual position query.
     @Published private(set) var auxResult: AuxQueryResult?
     @Published private(set) var auxPending = false
+    @Published private(set) var auxPendingPeer: String?
+    @Published private(set) var auxHistory: [AuxLocationRecord] = []
     private var auxPendingId: String?
     private var auxTimeout: Task<Void, Never>?
+    private static let auxHistoryKey = "rm.dev.aux.history"
 #endif
 
     /// True while the app has a working Tor → relay path.
@@ -572,6 +578,7 @@ final class ChatStore: ObservableObject {
         guard let json = try? request.toPayloadJSON() else { return }
         auxTimeout?.cancel()
         auxPendingId = request.id
+        auxPendingPeer = peerId
         auxPending = true
         auxResult = nil
         auxTimeout = Task { @MainActor [weak self] in
@@ -580,11 +587,49 @@ final class ChatStore: ObservableObject {
                   self.auxPendingId == request.id else { return }
             self.auxPending = false
             self.auxPendingId = nil
+            self.auxPendingPeer = nil
             self.auxResult = AuxQueryResult(
                 peerId: peerId, reply: nil, error: "応答がありません"
             )
         }
         transmit(json, to: peerId, markMid: "", silent: true)
+    }
+
+    // MARK: developer location history (memory + UserDefaults, DEBUG only)
+
+    private static func loadAuxHistory() -> [AuxLocationRecord] {
+        guard let data = UserDefaults.standard.data(forKey: auxHistoryKey),
+              let list = try? JSONDecoder().decode(
+                  [AuxLocationRecord].self, from: data
+              ) else { return [] }
+        return list
+    }
+
+    private func saveAuxHistory() {
+        guard let data = try? JSONEncoder().encode(auxHistory) else { return }
+        UserDefaults.standard.set(data, forKey: Self.auxHistoryKey)
+    }
+
+    private func appendAuxHistory(_ record: AuxLocationRecord) {
+        auxHistory.insert(record, at: 0)
+        if auxHistory.count > 200 {
+            auxHistory.removeLast(auxHistory.count - 200)
+        }
+        saveAuxHistory()
+    }
+
+    func removeAuxRecord(_ id: String) {
+        auxHistory.removeAll { $0.id == id }
+        saveAuxHistory()
+    }
+
+    func clearAuxHistory(peerId: String? = nil) {
+        if let peerId {
+            auxHistory.removeAll { $0.peerId == peerId }
+        } else {
+            auxHistory.removeAll()
+        }
+        saveAuxHistory()
     }
 #endif
 
@@ -808,10 +853,22 @@ final class ChatStore: ObservableObject {
             ), reply.id == auxPendingId {
                 auxPending = false
                 auxPendingId = nil
+                auxPendingPeer = nil
                 auxTimeout?.cancel()
                 auxTimeout = nil
                 auxResult = AuxQueryResult(
                     peerId: opened.senderId, reply: reply, error: nil
+                )
+                appendAuxHistory(
+                    AuxLocationRecord(
+                        id: UUID().uuidString,
+                        peerId: opened.senderId,
+                        lat: reply.lat,
+                        lon: reply.lon,
+                        acc: reply.acc,
+                        timestamp: reply.ts,
+                        receivedAt: Date()
+                    )
                 )
             }
             #endif
@@ -1722,6 +1779,14 @@ final class ChatStore: ObservableObject {
         LocalStore.wipe()
         MediaStore.clearAll()
         crypto.wipeLocalState()
+        #if DEBUG
+        auxHistory.removeAll()
+        saveAuxHistory()
+        auxResult = nil
+        auxPending = false
+        auxPendingPeer = nil
+        auxPendingId = nil
+        #endif
     }
 
     /// Start over with a brand-new identity in the same process. Used by the
