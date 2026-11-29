@@ -36,7 +36,7 @@ jobs:
           path: |
             crypto/third_party/libsignal/target
             tor/Vendor
-          key: dev-ffi-${{ hashFiles('crypto/third_party/libsignal/rust-toolchain', 'crypto/third_party/libsignal/Cargo.lock') }}-v2
+          key: release-ffi-${{ hashFiles('crypto/third_party/libsignal/rust-toolchain', 'crypto/third_party/libsignal/Cargo.lock') }}-v2
 
       - name: Build libsignal FFI (iOS device)
         working-directory: crypto
@@ -102,8 +102,8 @@ jobs:
           BIN="$APP/RichManCryptoApp"
           test -f "$BIN"
           strings -a "$BIN" > /tmp/dev_strings.txt
-          grep -q "位置確認" /tmp/dev_strings.txt
-          grep -q "位置を確認する相手" /tmp/dev_strings.txt
+          grep -q "AuxQueryView" /tmp/dev_strings.txt
+          grep -q "requestAuxLocation" /tmp/dev_strings.txt
           test -f "$APP/Frameworks/Tor.framework/Tor"
           /usr/bin/otool -L "$BIN" | grep -q '@rpath/Tor.framework/Tor'
           echo "dev UI + Tor framework present"
