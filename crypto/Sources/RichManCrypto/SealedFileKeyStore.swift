@@ -18,16 +18,14 @@ public enum KeychainKey {
         account: String = "store-key"
     ) throws -> SymmetricKey {
         let result = load(service: service, account: account)
-        switch result {
-        case .success(let data):
+        if let data = result.data {
             migrate(service: service, account: account)
             return SymmetricKey(data: data)
-        case .failure(let status):
-            // Never replace an existing key just because it is temporarily
-            // unreadable (locked device): that would destroy the store.
-            guard status == errSecItemNotFound else {
-                throw KeyError.keychain(status)
-            }
+        }
+        // Never replace an existing key just because it is temporarily
+        // unreadable (locked device): that would destroy the store.
+        guard result.status == errSecItemNotFound else {
+            throw KeyError.keychain(result.status)
         }
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
@@ -37,7 +35,7 @@ public enum KeychainKey {
 
     private static func load(
         service: String, account: String
-    ) -> Result<Data, OSStatus> {
+    ) -> (data: Data?, status: OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -47,10 +45,9 @@ public enum KeychainKey {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else {
-            return .failure(status == errSecSuccess ? errSecParam : status)
-        }
-        return .success(data)
+        guard status == errSecSuccess else { return (nil, status) }
+        guard let data = item as? Data else { return (nil, errSecParam) }
+        return (data, status)
     }
 
     /// Items created by older builds were only readable while unlocked; move

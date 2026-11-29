@@ -97,9 +97,19 @@ final class CallStore: ObservableObject {
     }
 
     func accept() {
+        accept(fromSystem: false)
+    }
+
+    /// Shared by the in-app button and CallKit's answer action. A system answer
+    /// keeps CallKit as the call owner (the audio session and background
+    /// execution stay valid); an in-app answer dismisses the ringing CallKit UI
+    /// because the app is already in the foreground.
+    private func accept(fromSystem: Bool) {
         guard phase == .incoming else { return }
-        // If CallKit was ringing (system UI), the in-app answer takes over.
-        CallKitManager.shared.answerFromApp()
+        if !fromSystem {
+            // If CallKit was ringing (system UI), the in-app answer takes over.
+            CallKitManager.shared.answerFromApp()
+        }
         send(CallSignal(t: MessageType.callAnswer.rawValue,
                         id: callId, sr: negotiatedRate))
         activate()
@@ -121,10 +131,12 @@ final class CallStore: ObservableObject {
     }
 
     /// CallKit answer. If the encrypted offer has not arrived yet (network is
-    /// still fetching), connect as soon as it does.
+    /// still fetching), connect as soon as it does. CallKit stays the call
+    /// owner here: that keeps the audio session and background execution
+    /// valid while the app is being brought to the foreground.
     func acceptFromSystem() {
         if phase == .incoming {
-            accept()
+            accept(fromSystem: true)
         } else if phase == .idle || phase == .ended {
             acceptWhenOffered = true
         }
@@ -188,7 +200,7 @@ final class CallStore: ObservableObject {
             armTimeout("応答がありません")
             if acceptWhenOffered {
                 acceptWhenOffered = false
-                accept()
+                accept(fromSystem: true)
             }
 
         case MessageType.callAnswer.rawValue:

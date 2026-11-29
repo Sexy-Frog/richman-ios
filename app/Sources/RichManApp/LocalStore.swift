@@ -53,30 +53,33 @@ enum LocalStore {
 
     static func load() -> LoadOutcome {
         guard fileExists else { return .empty }
-        let keyResult = loadKey()
-        if case .failure(let status) = keyResult {
-            // Locked device: retry later, never overwrite.
-            if status == errSecInteractionNotAllowed || status == errSecNotAvailable {
-                return .unavailable
+        let key = loadKey()
+        if let data = key.data {
+            // Call wakeups read this file while the device is locked.
+            applyProtection()
+            guard let sealed = try? Data(contentsOf: fileURL),
+                  sealed.count > 1 + 12 + 16,
+                  sealed.first == version,
+                  let box = try? AES.GCM.SealedBox(combined: sealed.dropFirst()),
+                  let plain = try? AES.GCM.open(
+                      box, using: SymmetricKey(data: data)
+                  ),
+                  let state = try? JSONDecoder().decode(State.self, from: plain)
+            else {
+                // Readable key but unreadable ciphertext: start fresh rather
+                // than blocking the app forever.
+                return .empty
             }
-            // The key is gone (restore/clone). The ciphertext can never be
-            // opened again; start fresh instead of blocking the app forever.
-            return .empty
+            return .loaded(state)
         }
-        guard case .success(let data) = keyResult else { return .empty }
-        // Call wakeups read this file while the device is locked.
-        applyProtection()
-        guard let sealed = try? Data(contentsOf: fileURL),
-              sealed.count > 1 + 12 + 16,
-              sealed.first == version,
-              let box = try? AES.GCM.SealedBox(combined: sealed.dropFirst()),
-              let plain = try? AES.GCM.open(
-                  box, using: SymmetricKey(data: data)
-              ),
-              let state = try? JSONDecoder().decode(State.self, from: plain) else {
-            return .empty
+        // Locked device: retry later, never overwrite.
+        if key.status == errSecInteractionNotAllowed
+            || key.status == errSecNotAvailable {
+            return .unavailable
         }
-        return .loaded(state)
+        // The key is gone (restore/clone). The ciphertext can never be opened
+        // again; start fresh instead of blocking the app forever.
+        return .empty
     }
 
     private static func applyProtection() {
@@ -119,7 +122,7 @@ enum LocalStore {
     private static let accessibility =
         kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
-    private static func loadKey() -> Result<Data, OSStatus> {
+    private static func loadKey() -> (data: Data?, status: OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -129,10 +132,9 @@ enum LocalStore {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else {
-            return .failure(status == errSecSuccess ? errSecParam : status)
-        }
-        return .success(data)
+        guard status == errSecSuccess else { return (nil, status) }
+        guard let data = item as? Data else { return (nil, errSecParam) }
+        return (data, status)
     }
 
     private static func migrateKey() {
@@ -148,15 +150,14 @@ enum LocalStore {
     }
 
     private static func loadOrCreateKey() -> SymmetricKey? {
-        switch loadKey() {
-        case .success(let data):
+        let found = loadKey()
+        if let data = found.data {
             migrateKey()
             return SymmetricKey(data: data)
-        case .failure(let status):
-            // Only a genuinely missing key may be replaced; a locked device
-            // must never orphan the existing ciphertext.
-            guard status == errSecItemNotFound else { return nil }
         }
+        // Only a genuinely missing key may be replaced; a locked device must
+        // never orphan the existing ciphertext.
+        guard found.status == errSecItemNotFound else { return nil }
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
         let query: [String: Any] = [
