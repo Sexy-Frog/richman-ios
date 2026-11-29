@@ -367,6 +367,9 @@ struct RootView: View {
         if let voip = UserDefaults.standard.string(forKey: "rm.voipToken"),
            !voip.isEmpty {
             store.registerVoIPPush(token: voip)
+        } else {
+            // PushKit may have invalidated the token; ask for a new one.
+            CallKitManager.shared.refreshVoIPRegistrationIfNeeded()
         }
     }
 

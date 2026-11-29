@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         AppServices.shared.bootstrap()
         MainActor.assumeIsolated {
             CallKitManager.shared.start()
+            CallKitManager.shared.refreshVoIPRegistrationIfNeeded()
         }
         UNUserNotificationCenter.current().delegate = self
         NotificationManager.shared.registerIfAuthorized()

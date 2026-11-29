@@ -27,6 +27,17 @@ final class CallKitManager: NSObject {
 
     var isRinging: Bool { activeSystemCall }
 
+    /// PushKit can invalidate a VoIP token (for example after a push that was
+    /// not reported to CallKit). Ask again when the stored token is missing;
+    /// re-setting `desiredPushTypes` is the documented way to get a new one.
+    func refreshVoIPRegistrationIfNeeded() {
+        guard started, let registry else { return }
+        let token = UserDefaults.standard.string(forKey: "rm.voipToken") ?? ""
+        guard token.isEmpty else { return }
+        registry.desiredPushTypes = []
+        registry.desiredPushTypes = [.voIP]
+    }
+
     func start() {
         guard !started else { return }
         started = true
@@ -94,9 +105,23 @@ final class CallKitManager: NSObject {
     // MARK: incoming
 
     private func reportIncoming(box: String?) {
-        // Apple requires every VoIP push to result in a CallKit report. If a
-        // call is already ringing, re-report the same call (and let CallStore
-        // answer "busy" to the second offer) instead of silently dropping it.
+        // Apple requires every VoIP push to be reported to CallKit. If the
+        // store is not ready, still report (and end) a call: a missing report
+        // makes iOS invalidate the VoIP token and stop delivering calls.
+        guard let provider else { return }
+        guard let calls = AppServices.shared.calls else {
+            let uuid = UUID()
+            let update = CXCallUpdate()
+            update.remoteHandle = CXHandle(type: .generic, value: "RichMan")
+            update.localizedCallerName = "RichMan"
+            provider.reportNewIncomingCall(with: uuid, update: update) { _ in
+                provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+            }
+            return
+        }
+        // If a call is already ringing, re-report the same call (and let
+        // CallStore answer "busy" to the second offer) instead of silently
+        // dropping it.
         if activeSystemCall {
             let update = CXCallUpdate()
             update.remoteHandle = CXHandle(type: .generic, value: "RichMan")
@@ -107,7 +132,6 @@ final class CallKitManager: NSObject {
             }
             return
         }
-        guard let provider, let calls = AppServices.shared.calls else { return }
 
         callUUID = UUID()
         generation += 1
@@ -180,6 +204,10 @@ extension CallKitManager: PKPushRegistryDelegate {
     ) {
         UserDefaults.standard.removeObject(forKey: "rm.voipToken")
         NotificationCenter.default.post(name: .rmVoIPToken, object: "")
+        // Without a live VoIP token calls cannot ring; request a new one now.
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshVoIPRegistrationIfNeeded()
+        }
     }
 
     func pushRegistry(
