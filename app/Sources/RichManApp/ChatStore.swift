@@ -525,13 +525,23 @@ final class ChatStore: ObservableObject {
     /// CallKit was answered/declined/ended before the encrypted offer arrived
     /// (app was terminated or offline). Tell the caller to stop ringing without
     /// needing the offer's call id.
-    func rejectUnfetchedCall(box: String) {
-        guard let peer = contactId(forBox: box) else { return }
+    func rejectUnfetchedCall(box: String, completion: (() -> Void)? = nil) {
+        guard let peer = contactId(forBox: box) else {
+            completion?()
+            return
+        }
         let signal = CallSignal(
             t: MessageType.callEnd.rawValue, id: "", why: "decline"
         )
-        guard let json = try? signal.toPayloadJSON() else { return }
-        sendCallPayload(json, to: peer, silent: true)
+        guard let json = try? signal.toPayloadJSON() else {
+            completion?()
+            return
+        }
+        // Retry: the callee may be suspended right after the CallKit call ends.
+        transmit(
+            json, to: peer, markMid: "", silent: true, retries: 3,
+            completion: completion
+        )
     }
 
     /// Poll exactly one receive mailbox (used by PushKit when the app was
@@ -1323,6 +1333,7 @@ final class ChatStore: ObservableObject {
         markMid: String,
         silent: Bool = false,
         voip: Bool = false,
+        retries: Int = 0,
         completion: (() -> Void)? = nil
     ) {
         guard identityReady, let peer = contact(peerId),
@@ -1350,7 +1361,7 @@ final class ChatStore: ObservableObject {
                     if !markMid.isEmpty {
                         self?.lastSyncError = error.localizedDescription
                     }
-                    let retry = !markMid.isEmpty && attempt < 3
+                    let retry = attempt < max(retries, markMid.isEmpty ? 0 : 3)
                     guard retry else {
                         self?.markMessage(peerId, mid: markMid, delivery: .sent)
                         return

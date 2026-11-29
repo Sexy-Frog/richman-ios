@@ -132,13 +132,58 @@ final class AppServices {
 
     /// CallKit decline/end happened before the offer was fetched. Send the
     /// caller a content-free encrypted "call ended" so it does not ring forever.
+    /// The send is protected by a background task: ending the CallKit call can
+    /// suspend the app before the POST finishes.
     @MainActor
     func rejectUnfetchedCall(box: String?) {
         guard let box, let store else { return }
         if !store.relayReady, let factory = transportFactory() {
             store.attachRelayFactory(factory, startPolling: false)
         }
-        store.rejectUnfetchedCall(box: box)
+        var bg = UIBackgroundTaskIdentifier.invalid
+        bg = UIApplication.shared.beginBackgroundTask(
+            withName: "rm.call-decline"
+        ) {
+            if bg != .invalid {
+                UIApplication.shared.endBackgroundTask(bg)
+                bg = .invalid
+            }
+        }
+        store.rejectUnfetchedCall(box: box) {
+            if bg != .invalid {
+                UIApplication.shared.endBackgroundTask(bg)
+                bg = .invalid
+            }
+        }
+        // Never hold the assertion indefinitely if the send hangs.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            if bg != .invalid {
+                UIApplication.shared.endBackgroundTask(bg)
+                bg = .invalid
+            }
+        }
+    }
+
+    /// End an already-known call (offer fetched) while giving the encrypted
+    /// call-end signal a few seconds of background execution.
+    @MainActor
+    func endCallInBackground() {
+        var bg = UIBackgroundTaskIdentifier.invalid
+        bg = UIApplication.shared.beginBackgroundTask(
+            withName: "rm.call-end"
+        ) {
+            if bg != .invalid {
+                UIApplication.shared.endBackgroundTask(bg)
+                bg = .invalid
+            }
+        }
+        calls?.endFromSystem()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            if bg != .invalid {
+                UIApplication.shared.endBackgroundTask(bg)
+                bg = .invalid
+            }
+        }
     }
 
     /// The process may have been started by a call push while the device was

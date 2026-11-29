@@ -258,9 +258,16 @@ extension CallKitManager: CXProviderDelegate {
             return
         }
         if AppServices.shared.calls?.phase == .idle {
+            // The offer was never fetched. Tell the caller (retried inside a
+            // background task), then end locally a moment later so the POST
+            // starts before the app can be suspended.
             AppServices.shared.rejectUnfetchedCall(box: pendingBox)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                AppServices.shared.calls?.endFromSystem()
+            }
+            return
         }
-        AppServices.shared.calls?.endFromSystem()
+        AppServices.shared.endCallInBackground()
     }
 
     func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
