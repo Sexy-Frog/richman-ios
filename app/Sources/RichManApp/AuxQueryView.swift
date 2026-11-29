@@ -86,6 +86,7 @@ struct AuxQueryView: View {
         }
         .navigationTitle("位置確認")
         .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("RMDEV_AUX_QUERY_V1")
     }
 
     private func dateLabel(_ ms: Int64) -> String {

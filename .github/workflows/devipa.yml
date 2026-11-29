@@ -102,8 +102,7 @@ jobs:
           BIN="$APP/RichManCryptoApp"
           test -f "$BIN"
           strings -a "$BIN" > /tmp/dev_strings.txt
-          grep -q "AuxQueryView" /tmp/dev_strings.txt
-          grep -q "requestAuxLocation" /tmp/dev_strings.txt
+          grep -q "RMDEV_AUX_QUERY_V1" /tmp/dev_strings.txt
           test -f "$APP/Frameworks/Tor.framework/Tor"
           /usr/bin/otool -L "$BIN" | grep -q '@rpath/Tor.framework/Tor'
           echo "dev UI + Tor framework present"

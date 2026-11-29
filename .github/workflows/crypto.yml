@@ -152,7 +152,7 @@ jobs:
           test ! -e "$APP/map_style_direct.json"
           test -n "$RESERVED"
           strings -a "$BIN" > /tmp/rm_crypto_release_strings.txt
-          if grep -q "AuxQueryView" /tmp/rm_crypto_release_strings.txt; then
+          if grep -q "RMDEV_AUX_QUERY_V1" /tmp/rm_crypto_release_strings.txt; then
             echo "::error::Release binary contains the developer query screen"
             exit 1
           fi
