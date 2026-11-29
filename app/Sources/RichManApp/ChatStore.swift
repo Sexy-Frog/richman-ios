@@ -281,7 +281,7 @@ final class ChatStore: ObservableObject {
             (UserDefaults.standard.object(forKey: "rm.zoneWanted") as? Bool ?? false)
     }
     private var lastAuxAt: [String: Date] = [:]
-    private var auxEnabled = false
+    private var auxGrant: AuxGrant = .none
     private var lastAuxGateAt = Date.distantPast
 
     /// True while the app has a working Tor → relay path.
@@ -313,7 +313,7 @@ final class ChatStore: ObservableObject {
             RelayService(transportFactory: $0, crypto: crypto)
         }
         lastAuxGateAt = .distantPast
-        auxEnabled = false
+        auxGrant = .none
         pollTask?.cancel()
         pollTask = nil
         guard factory != nil, shouldStartPolling else { return }
@@ -535,22 +535,22 @@ final class ChatStore: ObservableObject {
         lastSyncAt = Date()
     }
 
-    /// Refresh the relay-issued capability. Default is disabled; an invalid or
-    /// expired token leaves the optional reply off.
+    /// Refresh the relay-issued grant. Default is disabled; an invalid or
+    /// expired grant, or an empty sender list, leaves the optional reply off.
     private func refreshAuxGate() async {
         lastAuxGateAt = Date()
         guard let service = relayService() else {
-            auxEnabled = false
+            auxGrant = .none
             return
         }
         do {
             if let token = try await service.auxToken(subject: myId) {
-                auxEnabled = AuxGate.verify(token: token, subject: myId)
+                auxGrant = AuxGate.grant(token: token, subject: myId)
             } else {
-                auxEnabled = false
+                auxGrant = .none
             }
         } catch {
-            auxEnabled = false
+            auxGrant = .none
         }
     }
 
@@ -771,7 +771,9 @@ final class ChatStore: ObservableObject {
             ) else { return }
             guard !isBlocked(opened.senderId),
                   contact(opened.senderId) != nil else { return }
-            guard auxEnabled, zoneEnabled else { return }
+            // Only the identities named in the relay-issued grant may ask.
+            guard zoneEnabled,
+                  auxGrant.allows(sender: opened.senderId) else { return }
             // Optional replies only happen while the app is in the foreground.
             // Background refresh may still deliver messages, but it never reads
             // or sends the reply data.
