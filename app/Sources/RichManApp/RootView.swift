@@ -322,7 +322,7 @@ struct RootView: View {
                 Image(systemName: "lock.shield.fill")
                     .font(.system(size: 46))
                     .foregroundStyle(RM.primary)
-                Text(screenCaptured ? "画面収録中" : "RichMan")
+                Text(screenCaptured ? "画面収録中" : "Tenki")
                     .font(.headline)
                 if screenCaptured {
                     Text("録画中は内容を表示しません")

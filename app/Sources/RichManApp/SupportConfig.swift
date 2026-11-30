@@ -15,14 +15,14 @@ enum SupportConfig {
         let body = """
         通報理由: \(reason)
         相手の公開ID: \(peerId)
-        アプリ: RichMan iOS
+        アプリ: Tenki iOS
         日時: \(Date().formatted())
         """
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = email
         components.queryItems = [
-            URLQueryItem(name: "subject", value: "RichMan 通報: \(reason)"),
+            URLQueryItem(name: "subject", value: "Tenki 通報: \(reason)"),
             URLQueryItem(name: "body", value: body),
         ]
         return components.url

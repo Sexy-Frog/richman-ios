@@ -1,7 +1,7 @@
 import UIKit
 import CoreImage.CIFilterBuiltins
 
-/// Renders an invite string as a QR with the RichMan mark in the middle.
+/// Renders an invite string as a QR with the Tenki mark in the middle.
 /// The mark is ~22% of the code and error correction is "H", so it stays
 /// scannable for normal phone cameras.
 enum QRCode {

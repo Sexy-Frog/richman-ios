@@ -14,7 +14,7 @@ final class OnboardingUITests: XCTestCase {
 
     func testIntroNextAdvancesAndOnboardingCompletes() {
         XCTAssertTrue(
-            text("RichMan へようこそ").waitForExistence(timeout: 15),
+            text("Tenki へようこそ").waitForExistence(timeout: 15),
             "intro did not appear"
         )
 

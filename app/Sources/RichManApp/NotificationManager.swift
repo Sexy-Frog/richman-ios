@@ -32,7 +32,7 @@ final class NotificationManager {
     func message(from name: String, preview: String?, peerId: String? = nil) {
         let content = UNMutableNotificationContent()
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
-        content.title = showPreview ? name : "RichMan"
+        content.title = showPreview ? name : "Tenki"
         content.body = showPreview ? (preview ?? "新しいメッセージ") : "新しいメッセージ"
         content.sound = .default
         if let peerId { content.userInfo["peer"] = peerId }

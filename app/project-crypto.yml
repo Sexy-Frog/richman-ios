@@ -61,7 +61,7 @@ targets:
     info:
       path: Info-Crypto.plist
       properties:
-        CFBundleDisplayName: RichMan
+        CFBundleDisplayName: Tenki
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         # Export compliance: standard published encryption (libsignal/Signal
         # protocol, TLS, Tor) used for the app's own messaging qualifies for the

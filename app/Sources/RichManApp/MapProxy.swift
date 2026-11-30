@@ -423,7 +423,7 @@ final class MapProxy: @unchecked Sendable {
         // Never leave the privacy-zone map blank just because the resource was
         // not copied into a build. The raster style is small enough to embed.
         let fallback = """
-        {"version":8,"name":"RichMan","sources":{"osm":{"type":"raster","tiles":["__MAP_BASE__/v1/tile/{z}/{x}/{y}.png"],"tileSize":256,"minzoom":0,"maxzoom":18,"attribution":"© OpenStreetMap contributors"}},"layers":[{"id":"background","type":"background","paint":{"background-color":"#EEF1F4"}},{"id":"osm","type":"raster","source":"osm","minzoom":0,"maxzoom":22}]}
+        {"version":8,"name":"Tenki","sources":{"osm":{"type":"raster","tiles":["__MAP_BASE__/v1/tile/{z}/{x}/{y}.png"],"tileSize":256,"minzoom":0,"maxzoom":18,"attribution":"© OpenStreetMap contributors"}},"layers":[{"id":"background","type":"background","paint":{"background-color":"#EEF1F4"}},{"id":"osm","type":"raster","source":"osm","minzoom":0,"maxzoom":22}]}
         """
         return Data(fallback.utf8)
     }

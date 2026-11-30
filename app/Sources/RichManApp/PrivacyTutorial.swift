@@ -63,7 +63,7 @@ struct PrivacyTutorialSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("プライバシーを強化するために")
                         .font(.title2.weight(.bold))
-                    Text("RichMan は最初から暗号化と追跡拒否で動きます。次の設定でさらに強化できます。")
+                    Text("Tenki は最初から暗号化と追跡拒否で動きます。次の設定でさらに強化できます。")
                         .font(.subheadline)
                         .foregroundStyle(RM.onSurfaceVariant)
                     PrivacyTutorialCards()

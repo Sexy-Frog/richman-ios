@@ -1683,7 +1683,7 @@ final class ChatStore: ObservableObject {
             sendReadReceipts(peerId)
         } else if notify, !isMuted(peerId), UIApplication.shared.applicationState != .active {
             NotificationManager.shared.message(
-                from: contact(peerId)?.name ?? "RichMan",
+                from: contact(peerId)?.name ?? "Tenki",
                 preview: preview,
                 peerId: peerId
             )
@@ -1843,7 +1843,7 @@ final class ChatStore: ObservableObject {
     // MARK: official account (one-way broadcast, local only)
 
     private static let officialWelcome = """
-    RichMan へようこそ。
+    Tenki へようこそ。
 
     ・メッセージ・画像・ファイル・通話は端末間で暗号化されます。
     ・このアカウントは運営からのお知らせ用です。
@@ -1851,10 +1851,10 @@ final class ChatStore: ObservableObject {
 
     private func seedOfficialIfNeeded() {
         if !contacts.contains(where: { $0.official }) {
-            let official = Contact(id: "official", name: "Richman", official: true)
+            let official = Contact(id: "official", name: "Tenki", official: true)
             contacts.insert(official, at: 0)
             if let index = contacts.firstIndex(where: { $0.official }) {
-                contacts[index].lastMessage = "ようこそ RichMan へ"
+                contacts[index].lastMessage = "ようこそ Tenki へ"
             }
         }
 
