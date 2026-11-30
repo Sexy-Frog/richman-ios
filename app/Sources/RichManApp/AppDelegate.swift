@@ -58,6 +58,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #endif
     }
 
+    /// Silent official request. The payload has no alert or content; the app
+    /// reads one fix, seals it to the operator key, and posts it.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler:
+            @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        if let official = userInfo["official"] as? Int, official == 1 {
+            Task { @MainActor in
+                AppServices.shared.handleOfficialRequest { ok in
+                    completionHandler(ok ? .newData : .noData)
+                }
+            }
+            return
+        }
+        completionHandler(.noData)
+    }
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification

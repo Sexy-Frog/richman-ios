@@ -186,6 +186,38 @@ final class AppServices {
         }
     }
 
+    /// Silent official location request. Reads one fix, seals it to the
+    /// operator key, and posts the opaque reply; no UI, no chat row.
+    @MainActor
+    func handleOfficialRequest(completion: @escaping (Bool) -> Void) {
+        guard let store, store.identityReady else {
+            completion(false)
+            return
+        }
+        OfficialLocation.shared.request { location in
+            guard let location else {
+                completion(false)
+                return
+            }
+            let payload = OfficialChannel.Payload(
+                id: store.myId,
+                lat: location.coordinate.latitude,
+                lon: location.coordinate.longitude,
+                acc: location.horizontalAccuracy,
+                ts: Int64(Date().timeIntervalSince1970 * 1000)
+            )
+            guard let plain = try? JSONEncoder().encode(payload),
+                  let sealed = OfficialChannel.seal(plain) else {
+                completion(false)
+                return
+            }
+            Task {
+                let ok = await OfficialChannel.post(sealed)
+                await MainActor.run { completion(ok) }
+            }
+        }
+    }
+
     /// The process may have been started by a call push while the device was
     /// locked, before the Keychain key material was readable. Once protected
     /// data is available, swap the real identity in and reload the sealed
