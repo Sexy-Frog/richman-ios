@@ -17,8 +17,12 @@ struct ZonePickerMap: UIViewRepresentable {
         map.delegate = context.coordinator
         map.showsLogoView = false
         map.showsAttributionButton = false
-        map.backgroundColor = .systemBackground
-        map.tintColor = .systemBlue
+        map.backgroundColor = UIColor(
+            red: 0.97, green: 0.96, blue: 0.94, alpha: 1
+        )
+        map.tintColor = UIColor(
+            red: 0.05, green: 0.65, blue: 0.55, alpha: 1
+        )
         map.maximumZoomLevel = 18
         map.setCenter(center, zoomLevel: 16.0, animated: false)
         context.coordinator.lastRecenter = recenter
@@ -112,19 +116,35 @@ struct ZonePickerMap: UIViewRepresentable {
             let fill = MLNFillStyleLayer(
                 identifier: "rm-zone-fill", source: source
             )
+            // Soft mint "sticker" zone, in the spirit of Bump/whoo.
             fill.fillColor = NSExpression(
-                forConstantValue: UIColor.systemBlue.withAlphaComponent(0.14)
+                forConstantValue: UIColor(
+                    red: 0.20, green: 0.80, blue: 0.68, alpha: 0.20
+                )
             )
             fill.fillOpacity = NSExpression(forConstantValue: 1.0)
             style.addLayer(fill)
+
+            // A white casing under the coloured ring makes the circle read as a
+            // sticker instead of a flat map overlay.
+            let casing = MLNLineStyleLayer(
+                identifier: "rm-zone-casing", source: source
+            )
+            casing.lineColor = NSExpression(
+                forConstantValue: UIColor.white.withAlphaComponent(0.92)
+            )
+            casing.lineWidth = NSExpression(forConstantValue: 6.0)
+            style.addLayer(casing)
 
             let line = MLNLineStyleLayer(
                 identifier: "rm-zone-line", source: source
             )
             line.lineColor = NSExpression(
-                forConstantValue: UIColor.systemBlue.withAlphaComponent(0.92)
+                forConstantValue: UIColor(
+                    red: 0.05, green: 0.65, blue: 0.55, alpha: 0.95
+                )
             )
-            line.lineWidth = NSExpression(forConstantValue: 2.0)
+            line.lineWidth = NSExpression(forConstantValue: 2.5)
             style.addLayer(line)
         }
 
