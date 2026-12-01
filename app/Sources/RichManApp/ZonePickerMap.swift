@@ -124,7 +124,7 @@ struct ZonePickerMap: UIViewRepresentable {
             let visibleHeight = Double(
                 max(120, map.bounds.height - parent.topInset - parent.bottomInset)
             )
-            let span = min(width, visibleHeight) * 0.42
+            let span = min(width, visibleHeight) * 0.33
             let metresPerPoint = max(0.2, max(40, radius) / max(1, span))
             let lat = center.latitude * .pi / 180
             let zoom = log2(78_271.515 * cos(lat) / metresPerPoint)
