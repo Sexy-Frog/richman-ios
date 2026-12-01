@@ -15,6 +15,7 @@ struct ZoneEditorView: View {
     @State private var radius: Double
     @State private var action: SecurityZone.Action
     @State private var recenterToken = 0
+    @State private var fitToken = 0
     @State private var showLocationPrimer = false
     @State private var waitingForInitialFix = false
     @State private var insideNow: Bool?
@@ -56,6 +57,7 @@ struct ZoneEditorView: View {
                     radius: $radius,
                     styleURL: MapConfig.styleURL ?? tor.mapStyleURL,
                     recenter: recenterToken,
+                    fit: fitToken,
                     topInset: mapTopInset,
                     bottomInset: mapBottomInset
                 )
@@ -333,6 +335,7 @@ struct ZoneEditorView: View {
                         Button {
                             withAnimation(.easeOut(duration: 0.18)) {
                                 radius = Double(preset)
+                                fitToken += 1
                             }
                         } label: {
                             Text(presetLabel(preset))
@@ -354,8 +357,15 @@ struct ZoneEditorView: View {
                 }
             }
 
-            Slider(value: $radius, in: 50...3000, step: 50)
-                .tint(accent)
+            Slider(
+                value: $radius,
+                in: 50...3000,
+                step: 50,
+                onEditingChanged: { editing in
+                    if !editing { fitToken += 1 }
+                }
+            )
+            .tint(accent)
 
             HStack(spacing: 8) {
                 ForEach(SecurityZone.Action.allCases) { item in

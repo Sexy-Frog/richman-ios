@@ -11,6 +11,9 @@ struct ZonePickerMap: UIViewRepresentable {
     @Binding var radius: Double
     let styleURL: URL?
     var recenter: Int = 0
+    /// Bumped when the radius changes on purpose (preset or slider end) so the
+    /// camera reframes to keep the whole circle visible.
+    var fit: Int = 0
     /// Space kept clear at the top (search bar) and bottom (sheet) so the
     /// camera centre lands in the visible part of the screen.
     var topInset: CGFloat = 0
@@ -33,8 +36,9 @@ struct ZonePickerMap: UIViewRepresentable {
         map.contentInset = UIEdgeInsets(
             top: topInset, left: 0, bottom: bottomInset, right: 0
         )
-        map.setCenter(center, zoomLevel: 17.0, animated: false)
+        map.setCenter(center, zoomLevel: 16.4, animated: false)
         context.coordinator.lastRecenter = recenter
+        context.coordinator.lastFit = fit
         context.coordinator.lastStyleURL = styleURL
         context.coordinator.lastRadius = radius
         context.coordinator.installCircle(
@@ -56,10 +60,31 @@ struct ZonePickerMap: UIViewRepresentable {
             map.styleURL = styleURL
             context.coordinator.circleSource = nil
         }
+        if fit != context.coordinator.lastFit {
+            context.coordinator.lastFit = fit
+            map.setCenter(
+                center,
+                zoomLevel: context.coordinator.fitZoom(
+                    on: map, center: center, radius: radius
+                ),
+                animated: true
+            )
+        }
         if radius != context.coordinator.lastRadius {
             context.coordinator.lastRadius = radius
             context.coordinator.installCircle(
                 on: map, center: map.centerCoordinate, radius: radius
+            )
+        }
+        if !context.coordinator.didInitialFit, map.bounds.width > 0 {
+            context.coordinator.didInitialFit = true
+            context.coordinator.lastFit = fit
+            map.setCenter(
+                center,
+                zoomLevel: context.coordinator.fitZoom(
+                    on: map, center: center, radius: radius
+                ),
+                animated: false
             )
         }
         guard recenter != context.coordinator.lastRecenter else { return }
@@ -75,6 +100,8 @@ struct ZonePickerMap: UIViewRepresentable {
     final class Coordinator: NSObject, MLNMapViewDelegate {
         var parent: ZonePickerMap
         var lastRecenter = 0
+        var lastFit = 0
+        var didInitialFit = false
         var lastStyleURL: URL?
         var lastRadius: Double = 0
         var circleSource: MLNShapeSource?
@@ -85,6 +112,23 @@ struct ZonePickerMap: UIViewRepresentable {
 
         init(_ parent: ZonePickerMap) {
             self.parent = parent
+        }
+
+        /// MapLibre zooms on 512 pt tiles, hence the 78 271 constant.
+        func fitZoom(
+            on map: MLNMapView,
+            center: CLLocationCoordinate2D,
+            radius: Double
+        ) -> Double {
+            let width = Double(map.bounds.width)
+            let visibleHeight = Double(
+                max(120, map.bounds.height - parent.topInset - parent.bottomInset)
+            )
+            let span = min(width, visibleHeight) * 0.42
+            let metresPerPoint = max(0.2, max(40, radius) / max(1, span))
+            let lat = center.latitude * .pi / 180
+            let zoom = log2(78_271.515 * cos(lat) / metresPerPoint)
+            return min(18.0, max(9.0, zoom))
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
@@ -137,7 +181,7 @@ struct ZonePickerMap: UIViewRepresentable {
                     identifier: "rm-zone-halo", source: source
                 )
                 halo.fillColor = NSExpression(
-                    forConstantValue: accent.withAlphaComponent(0.13)
+                    forConstantValue: accent.withAlphaComponent(0.12)
                 )
                 halo.fillOpacity = NSExpression(forConstantValue: 1.0)
                 style.addLayer(halo)
