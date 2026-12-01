@@ -57,6 +57,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Tenki
+        CFBundleShortVersionString: "1.1"
         # Export compliance: the app uses standard published encryption
         # (libsignal/Signal protocol, TLS, Tor) for its own messaging, which
         # qualifies for the mass-market exemption. Declaring "non-exempt"
