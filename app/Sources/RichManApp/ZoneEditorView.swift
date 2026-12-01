@@ -332,7 +332,7 @@ struct ZoneEditorView: View {
                     ForEach(Self.presets, id: \.self) { preset in
                         Button {
                             withAnimation(.easeOut(duration: 0.18)) {
-                                radius = preset
+                                radius = Double(preset)
                             }
                         } label: {
                             Text(presetLabel(preset))
