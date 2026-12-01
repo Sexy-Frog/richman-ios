@@ -98,7 +98,8 @@ struct RootView: View {
             // locked; pick up the real identity/state now that it is unlocked.
             _ = AppServices.shared.recoverAfterUnlock()
             AppServices.shared.checkOfficialPending()
-            if !savedName.isEmpty { store.displayName = savedName }            #if DEBUG
+            if !savedName.isEmpty { store.displayName = savedName }
+            #if DEBUG
             if skipOnboarding, savedName.isEmpty { store.displayName = "テスト" }
             SecurityZoneStore.seedDebugZoneIfNeeded()
             #endif
