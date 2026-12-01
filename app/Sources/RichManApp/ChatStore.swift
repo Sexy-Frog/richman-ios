@@ -617,9 +617,8 @@ final class ChatStore: ObservableObject {
             guard !Task.isCancelled, let self,
                   self.auxPendingId == request.id else { return }
             self.auxPending = false
-            self.auxPendingPeer = nil
-            // Keep the id: a reply that arrives later (target was closed) still
-            // matches and is added to the history.
+            // Keep the id and the peer: a reply that arrives later (the target
+            // was closed) must still match and be attributed to that peer.
             self.auxResult = AuxQueryResult(
                 peerId: peerId, reply: nil, error: "応答待ち（相手が開くと届きます）"
             )
@@ -882,7 +881,8 @@ final class ChatStore: ObservableObject {
             #if DEBUG
             if let reply = try? JSONDecoder().decode(
                 AuxReply.self, from: opened.payload
-            ), reply.id == auxPendingId {
+            ), reply.id == auxPendingId,
+               opened.senderId == auxPendingPeer {
                 auxPending = false
                 auxPendingId = nil
                 auxPendingPeer = nil

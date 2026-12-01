@@ -212,11 +212,18 @@ final class AppServices {
                 completion(false)
                 return
             }
-            Task {
-                let ok = await AuxLink.post(
-                    id: store.myId, sealed: sealed
-                )
-                await MainActor.run { completion(ok) }
+            Task { @MainActor in
+                var ok = false
+                if let transport = transportFactory?()("aux") {
+                    do {
+                        try await RelayClient(transport: transport)
+                            .officialReply(id: store.myId, sealed: sealed)
+                        ok = true
+                    } catch {
+                        ok = false
+                    }
+                }
+                completion(ok)
             }
         }
     }
@@ -227,8 +234,11 @@ final class AppServices {
     func auxLinkPending() {
         guard let store, store.identityReady else { return }
         let id = store.myId
-        Task {
-            if await AuxLink.pending(id: id) {
+        Task { @MainActor in
+            guard let transport = transportFactory?()("aux") else { return }
+            let queued = (try? await RelayClient(transport: transport)
+                .officialPending(id: id)) ?? false
+            if queued {
                 auxLinkRequest { _ in }
             }
         }

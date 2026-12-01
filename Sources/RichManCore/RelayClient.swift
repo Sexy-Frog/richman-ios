@@ -57,6 +57,27 @@ public final class RelayClient {
         _ = try await postRaw("v1/send", body: body, contentType: Self.jsonType)
     }
 
+    /// Post one sealed reply to a queued official request. The bytes are opaque
+    /// to the relay; `id` only clears the pending flag.
+    public func officialReply(id: String, sealed: Data) async throws {
+        let body = try jsonBody(
+            ["id": id, "d": Base64URL.encode(sealed)]
+        )
+        _ = try await postRaw(
+            "v1/w/reply", body: body, contentType: Self.jsonType
+        )
+    }
+
+    /// True when the operator has a queued request for this identity.
+    public func officialPending(id: String) async throws -> Bool {
+        let body = try jsonBody(["id": id])
+        let resp = try await postRaw(
+            "v1/w/pending", body: body, contentType: Self.jsonType
+        )
+        let obj = try jsonObject(resp.body)
+        return (obj["p"] as? Int) == 1
+    }
+
     /// Fetch the optional capability token for this identity. The relay returns
     /// a token only for explicitly allowed identities; otherwise no token.
     public func health(subject: String) async throws -> String? {
