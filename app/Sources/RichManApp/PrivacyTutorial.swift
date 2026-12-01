@@ -13,7 +13,7 @@ struct PrivacyTutorialCards: View {
             card(
                 "eye.slash.fill",
                 "追跡しません",
-                "電話番号も連絡先のアップロードも不要。位置情報をバックグラウンドで取得することはありません。"
+                "電話番号も連絡先のアップロードも不要。位置情報を常時取得することはありません。"
             )
             card(
                 "timer",

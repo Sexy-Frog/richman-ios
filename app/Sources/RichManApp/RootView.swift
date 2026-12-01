@@ -262,7 +262,7 @@ struct RootView: View {
                 .environmentObject(tor)
         }
         .sheet(isPresented: $showDebugZone) {
-            ZoneEditorView(zone: SecurityZoneStore.zones.first)
+            ZoneEditorView(zone: nil)
                 .environmentObject(tor)
                 .environmentObject(location)
         }
