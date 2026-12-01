@@ -105,26 +105,11 @@ targets:
         script: |
           if [ "$CONFIGURATION" = "Release" ]; then
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_direct.json"
-          if [ "$CONFIGURATION" = "Release" ]; then
-            /usr/bin/python3 - "$TARGET_BUILD_DIR/$INFOPLIST_PATH" <<'PY'
-import plistlib, sys
-path = sys.argv[1]
-with open(path, "rb") as fh:
-    info = plistlib.load(fh)
-modes = [m for m in info.get("UIBackgroundModes", []) if m != "location"]
-if modes:
-    info["UIBackgroundModes"] = modes
-else:
-    info.pop("UIBackgroundModes", None)
-info.pop("NSLocationAlwaysAndWhenInUseUsageDescription", None)
-with open(path, "wb") as fh:
-    plistlib.dump(info, fh)
-PY
-          fi
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_zone_direct.json"
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_raster.json"
+            /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes:4" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" >/dev/null 2>&1 || true
+            /usr/libexec/PlistBuddy -c "Delete :NSLocationAlwaysAndWhenInUseUsageDescription" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" >/dev/null 2>&1 || true
           fi
-
   RichManUITests:
     type: bundle.ui-testing
     platform: iOS
