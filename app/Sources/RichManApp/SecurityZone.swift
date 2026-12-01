@@ -4,7 +4,7 @@ import CryptoKit
 import Security
 
 /// A circular zone with an action applied when the user is inside it.
-struct SecurityZone: Codable, Equatable {
+struct SecurityZone: Codable, Equatable, Identifiable {
     enum Action: String, Codable, CaseIterable, Identifiable {
         case lock
         case clearChats
@@ -19,12 +19,28 @@ struct SecurityZone: Codable, Equatable {
             case .clearAccount: return "アカウントを消す"
             }
         }
+
+        var symbol: String {
+            switch self {
+            case .lock: return "lock.fill"
+            case .clearChats: return "bubble.left.and.bubble.right.fill"
+            case .clearAccount: return "trash.fill"
+            }
+        }
     }
 
+    var id: UUID = UUID()
+    var name: String = ""
     var latitude: Double
     var longitude: Double
     var radius: Double
     var action: Action
+
+    /// Display name for lists: the user label when set, otherwise the action.
+    var title: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? action.label : trimmed
+    }
 
     var center: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
@@ -34,6 +50,37 @@ struct SecurityZone: Codable, Equatable {
         let zone = CLLocation(latitude: latitude, longitude: longitude)
         let point = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         return zone.distance(from: point) <= radius
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String = "",
+        latitude: Double,
+        longitude: Double,
+        radius: Double,
+        action: Action
+    ) {
+        self.id = id
+        self.name = name
+        self.latitude = latitude
+        self.longitude = longitude
+        self.radius = radius
+        self.action = action
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, latitude, longitude, radius, action
+    }
+
+    /// Zones written by 1.1.0 and earlier have no id/name; keep them readable.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? values.decode(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? values.decode(String.self, forKey: .name)) ?? ""
+        latitude = try values.decode(Double.self, forKey: .latitude)
+        longitude = try values.decode(Double.self, forKey: .longitude)
+        radius = try values.decode(Double.self, forKey: .radius)
+        action = try values.decode(Action.self, forKey: .action)
     }
 }
 
@@ -49,26 +96,38 @@ enum SecurityZoneStore {
     private static let account = "zone-key"
     private static let marker = Data([0x52, 0x4D, 0x5A, 0x4E, 0x01]) // RMZN v1
 
-    static var current: SecurityZone? {
+    static var zones: [SecurityZone] {
         get {
             if let sealed = UserDefaults.standard.data(forKey: sealedKey),
-               let plain = open(sealed),
-               let zone = try? JSONDecoder().decode(SecurityZone.self, from: plain) {
-                return zone
+               let plain = open(sealed) {
+                if let list = try? JSONDecoder().decode([SecurityZone].self, from: plain) {
+                    return list
+                }
+                // 1.1.0 and earlier sealed a single zone.
+                if let single = try? JSONDecoder().decode(SecurityZone.self, from: plain) {
+                    return [single]
+                }
             }
             // One-time migration from the old plaintext representation.
-            if let data = UserDefaults.standard.data(forKey: legacyKey),
-               let zone = try? JSONDecoder().decode(SecurityZone.self, from: data) {
-                current = zone
-                return zone
+            if let data = UserDefaults.standard.data(forKey: legacyKey) {
+                if let list = try? JSONDecoder().decode([SecurityZone].self, from: data) {
+                    zones = list
+                    return list
+                }
+                if let single = try? JSONDecoder().decode(SecurityZone.self, from: data) {
+                    zones = [single]
+                    return [single]
+                }
             }
-            return nil
+            return []
         }
         set {
-            guard let newValue,
-                  let plain = try? JSONEncoder().encode(newValue) else {
+            guard !newValue.isEmpty else {
                 UserDefaults.standard.removeObject(forKey: sealedKey)
                 UserDefaults.standard.removeObject(forKey: legacyKey)
+                return
+            }
+            guard let plain = try? JSONEncoder().encode(Array(newValue.prefix(20))) else {
                 return
             }
             if let sealed = seal(plain) {
@@ -83,6 +142,33 @@ enum SecurityZoneStore {
                 UserDefaults.standard.removeObject(forKey: sealedKey)
                 UserDefaults.standard.removeObject(forKey: legacyKey)
                 #endif
+            }
+        }
+    }
+
+    /// Create or update one zone, keeping list order.
+    static func upsert(_ zone: SecurityZone) {
+        var list = zones
+        if let index = list.firstIndex(where: { $0.id == zone.id }) {
+            list[index] = zone
+        } else {
+            list.append(zone)
+        }
+        zones = list
+    }
+
+    static func remove(id: UUID) {
+        zones = zones.filter { $0.id != id }
+    }
+
+    /// First zone, kept for callers that only care whether any zone exists.
+    static var current: SecurityZone? {
+        get { zones.first }
+        set {
+            if let newValue {
+                upsert(newValue)
+            } else {
+                zones = []
             }
         }
     }
@@ -168,14 +254,37 @@ enum SecurityZoneStore {
     /// Screenshot/demo hook: `-rm.zone lock` seeds a zone around Tokyo Station.
     static func seedDebugZoneIfNeeded() {
         guard let kind = UserDefaults.standard.string(forKey: "rm.zone"),
-              current == nil else { return }
+              zones.isEmpty else { return }
         let action: SecurityZone.Action = kind == "chats" ? .clearChats : .lock
-        current = SecurityZone(
-            latitude: 35.6812,
-            longitude: 139.7671,
-            radius: 500,
-            action: action
-        )
+        let multi = UserDefaults.standard.bool(forKey: "rm.multiZone")
+        if multi {
+            zones = [
+                SecurityZone(
+                    name: "自宅",
+                    latitude: 35.6812, longitude: 139.7671,
+                    radius: 300, action: .lock
+                ),
+                SecurityZone(
+                    name: "職場",
+                    latitude: 35.6895, longitude: 139.6917,
+                    radius: 800, action: .clearChats
+                ),
+                SecurityZone(
+                    name: "実家",
+                    latitude: 35.6586, longitude: 139.7454,
+                    radius: 2000, action: .clearAccount
+                )
+            ]
+            return
+        }
+        zones = [
+            SecurityZone(
+                latitude: 35.6812,
+                longitude: 139.7671,
+                radius: 500,
+                action: action
+            )
+        ]
     }
     #endif
 }

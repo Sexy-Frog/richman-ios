@@ -475,18 +475,21 @@ struct RootView: View {
         return "\(base)\(Int.random(in: 100...999))"
     }
 
-    /// Applies the security-zone action when the user is inside the zone.
+    /// Applies the strongest matching security-zone action when the user is
+    /// inside one of the configured zones.
     private func applySecurityZoneIfNeeded() {
-        guard let zone = SecurityZoneStore.current,
-              let fix = location.location,
-              zone.contains(fix.coordinate) else { return }
-        switch zone.action {
-        case .lock:
-            lock.lock()
-        case .clearChats:
-            store.clearAllMessages()
-        case .clearAccount:
+        guard let fix = location.location else { return }
+        let inside = SecurityZoneStore.zones.filter { $0.contains(fix.coordinate) }
+        guard !inside.isEmpty else { return }
+        if inside.contains(where: { $0.action == .clearAccount }) {
             wipeLocalData()
+            return
+        }
+        if inside.contains(where: { $0.action == .clearChats }) {
+            store.clearAllMessages()
+        }
+        if inside.contains(where: { $0.action == .lock }) {
+            lock.lock()
         }
     }
 

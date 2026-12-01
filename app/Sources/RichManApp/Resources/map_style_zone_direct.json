@@ -3888,6 +3888,57 @@
       "layout": {}
     },
     {
+      "id": "building_3d",
+      "type": "fill-extrusion",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          15,
+          "#EEF0EA",
+          17,
+          "#E6E9E2"
+        ],
+        "fill-extrusion-height": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          15,
+          0,
+          15.6,
+          [
+            "coalesce",
+            [
+              "get",
+              "render_height"
+            ],
+            8
+          ]
+        ],
+        "fill-extrusion-base": [
+          "coalesce",
+          [
+            "get",
+            "render_min_height"
+          ],
+          0
+        ],
+        "fill-extrusion-opacity": 0.9
+      }
+    },
+    {
       "id": "boundary_3",
       "type": "line",
       "source": "openmaptiles",

@@ -11,7 +11,14 @@ struct SettingsView: View {
 
     @State private var showNameEdit = false
     @State private var showPrivacyTutorial = false
-    @State private var zone: SecurityZone? = SecurityZoneStore.current
+    @State private var zone = SecurityZoneStore.zones
+    @State private var showZonesDirect: Bool = {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "rm.privacyZones")
+        #else
+        return false
+        #endif
+    }()
 
     var body: some View {
         NavigationStack {
@@ -44,7 +51,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink {
-                        PrivacyZoneSettingsView(zone: $zone)
+                        PrivacyZoneSettingsView(zones: $zone)
                     } label: {
                         SettingsRow(icon: "location.circle.fill", title: "プライバシーゾーン")
                     }
@@ -99,6 +106,9 @@ struct SettingsView: View {
                 #endif
             }
             .navigationTitle("設定")
+            .navigationDestination(isPresented: $showZonesDirect) {
+                PrivacyZoneSettingsView(zones: $zone)
+            }
             .sheet(isPresented: $showNameEdit) {
                 ProfileEditSheet()
                     .environmentObject(store)
@@ -108,7 +118,7 @@ struct SettingsView: View {
                 PrivacyTutorialSheet()
             }
             .onAppear {
-                zone = SecurityZoneStore.current
+                zone = SecurityZoneStore.zones
                 if !privacyTutorialSeen {
                     privacyTutorialSeen = true
                     showPrivacyTutorial = true
@@ -129,9 +139,11 @@ struct SettingsView: View {
 private struct PrivacyZoneSettingsView: View {
     @EnvironmentObject private var location: LocationProvider
     @EnvironmentObject private var tor: TorSession
-    @Binding var zone: SecurityZone?
+    @Binding var zones: [SecurityZone]
 
     @State private var showZoneEditor = false
+    @State private var editing: SecurityZone?
+    @State private var creating = false
     @State private var showLocationPrimer = false
 
     var body: some View {
@@ -143,20 +155,66 @@ private struct PrivacyZoneSettingsView: View {
                     Button("位置情報を許可") { showLocationPrimer = true }
                 }
 
-                if let zone {
-                    LabeledContent("半径", value: "\(Int(zone.radius))m")
-                    LabeledContent("入室時の動作", value: zone.action.label)
-                    Button("地図で変更") { showZoneEditor = true }
-                    Button("プライバシーゾーンを削除", role: .destructive) {
-                        SecurityZoneStore.current = nil
-                        self.zone = nil
-                    }
-                } else {
+                if zones.isEmpty {
                     LabeledContent("状態", value: "未設定")
-                    Button("地図で設定") { showZoneEditor = true }
+                } else {
+                    ForEach(zones) { zone in
+                        Button {
+                            editing = zone
+                            creating = false
+                            showZoneEditor = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: zone.action.symbol)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(
+                                        Color(hex: 0x1C9E85),
+                                        in: RoundedRectangle(
+                                            cornerRadius: 9, style: .continuous
+                                        )
+                                    )
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(zone.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(RM.onSurface)
+                                    Text("\(Int(zone.radius))m・\(zone.action.label)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                remove(zone)
+                            } label: {
+                                Label("削除", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
             } footer: {
-                Text("たとえば「自宅で自動ロック」「職場でトーク消去」。判定は端末内で行い、位置情報をサーバーに送りません。")
+                Text("たとえば「自宅で自動ロック」「職場でトーク消去」。複数設定でき、内側に入ると設定した動作を実行します。判定は端末内で行います。")
+            }
+
+            Section {
+                Button {
+                    editing = nil
+                    creating = true
+                    showZoneEditor = true
+                } label: {
+                    Label("ゾーンを追加", systemImage: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color(hex: 0x0E7A66))
+                }
+                .disabled(zones.count >= 20)
             }
         }
         .navigationTitle("プライバシーゾーン")
@@ -166,12 +224,17 @@ private struct PrivacyZoneSettingsView: View {
         }
         .fullScreenCover(
             isPresented: $showZoneEditor,
-            onDismiss: { zone = SecurityZoneStore.current }
+            onDismiss: { zones = SecurityZoneStore.zones }
         ) {
-            ZoneEditorView(zone: zone)
+            ZoneEditorView(zone: creating ? nil : editing)
                 .environmentObject(tor)
                 .environmentObject(location)
         }
+    }
+
+    private func remove(_ zone: SecurityZone) {
+        SecurityZoneStore.remove(id: zone.id)
+        zones = SecurityZoneStore.zones
     }
 }
 
@@ -565,7 +628,7 @@ private struct PrivacySheet: View {
                     Text("Tenki は、電話番号・メールアドレスを登録せず、メッセージ・画像・ファイル・通話音声を端末間でエンドツーエンド暗号化します。通信は Tor を経由します。")
                     Group {
                         Text("収集する情報").font(.headline)
-                        Text("・アカウント識別子: 端末内で生成する公開鍵。電話番号・メール・広告IDは収集しません。\n・メッセージと添付: 暗号化した中継サーバーが一時的に預かり、配信確認後に削除します。\n・位置情報: プライバシーゾーンを有効化すると位置情報の利用許可を求め、許可後に端末で位置情報を取得します。取得した位置はゾーン判定にのみ使い、端末内で処理し、サーバーには保存しません。")
+                        Text("・アカウント識別子: 端末内で生成する公開鍵。電話番号・メール・広告IDは収集しません。\n・メッセージと添付: 暗号化した中継サーバーが一時的に預かり、配信確認後に削除します。\n・位置情報: プライバシーゾーンを有効化すると位置情報の利用許可を求め、許可後に端末で位置情報を取得します。取得した位置はゾーン判定に使います。")
                         Text("保存期間").font(.headline)
                         Text("未配信の暗号文は配信確認後または7日で削除。端末内の履歴は既定30日で自動削除（変更可能）。")
                         Text("端末内のデータ").font(.headline)
@@ -573,7 +636,7 @@ private struct PrivacySheet: View {
                         Text("第三者提供").font(.headline)
                         Text("広告・分析SDK・トラッカーは使用せず、第三者提供も行いません。新着通知は内容を含まないAPNsで送り、通知に本文を送信しません。通話の着信はPushKitのVoIP通知（受信箱IDのみ）で行い、着信画面はiOSのCallKitで表示します。通話内容は端末間で暗号化されます。地図タイルはリレー経由で取得し、端末から配信元へ直接接続しません。")
                         Text("安全上の限界").font(.headline)
-                        Text("中継サーバーは匿名メタデータを扱います（本文・位置は含みません）。本アプリは独立した暗号監査を受けていません。")
+                        Text("中継サーバーはメッセージを復号できません。本アプリは独立した暗号監査を受けていません。")
                         Text("画面録画・ミラーリング中は内容を隠します。iOS の仕様上、スクリーンショットの撮影自体は防げません。")
                         Text("お問い合わせ").font(.headline)
                         Text(SupportConfig.email)

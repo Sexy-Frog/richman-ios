@@ -14,6 +14,7 @@ struct ZoneEditorView: View {
     @State private var center: CLLocationCoordinate2D
     @State private var radius: Double
     @State private var action: SecurityZone.Action
+    @State private var name: String
     @State private var recenterToken = 0
     @State private var fitToken = 0
     @State private var showLocationPrimer = false
@@ -26,11 +27,12 @@ struct ZoneEditorView: View {
     @FocusState private var searchFocused: Bool
 
     private let startsNew: Bool
+    private let existingId: UUID?
 
     /// Kept clear at the top (bar + search) and bottom (sheet) so the marker
     /// sits in the middle of what the user can actually see.
     private let mapTopInset: CGFloat = 132
-    private let mapBottomInset: CGFloat = 320
+    private let mapBottomInset: CGFloat = 372
 
     private var accent: Color { Color(hex: 0x1C9E85) }
     private var deep: Color { Color(hex: 0x0E7A66) }
@@ -44,9 +46,11 @@ struct ZoneEditorView: View {
             action: .lock
         )
         startsNew = zone == nil
+        existingId = zone?.id
         _center = State(initialValue: base.center)
         _radius = State(initialValue: base.radius)
         _action = State(initialValue: base.action)
+        _name = State(initialValue: base.name)
     }
 
     var body: some View {
@@ -148,11 +152,14 @@ struct ZoneEditorView: View {
             ZStack {
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 46, height: 46)
+                    .frame(width: 44, height: 44)
                     .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-                Image(systemName: "house.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(deep)
+                Circle()
+                    .stroke(accent.opacity(0.55), lineWidth: 2)
+                    .frame(width: 26, height: 26)
+                Circle()
+                    .fill(deep)
+                    .frame(width: 10, height: 10)
             }
             Text(radiusLabel)
                 .font(.system(size: 12, weight: .heavy, design: .rounded))
@@ -318,6 +325,31 @@ struct ZoneEditorView: View {
                 .fill(RM.onSurfaceVariant.opacity(0.25))
                 .frame(width: 38, height: 5)
                 .padding(.top, 2)
+
+            HStack(spacing: 8) {
+                Image(systemName: "tag.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(deep.opacity(0.85))
+                TextField("名前（例: 自宅・職場）", text: $name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .submitLabel(.done)
+                if !name.isEmpty {
+                    Button {
+                        name = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(RM.onSurfaceVariant.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(
+                RM.surfaceVariant,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
 
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -556,11 +588,15 @@ struct ZoneEditorView: View {
     }
 
     private func save() {
-        SecurityZoneStore.current = SecurityZone(
-            latitude: center.latitude,
-            longitude: center.longitude,
-            radius: radius,
-            action: action
+        SecurityZoneStore.upsert(
+            SecurityZone(
+                id: existingId ?? UUID(),
+                name: name,
+                latitude: center.latitude,
+                longitude: center.longitude,
+                radius: radius,
+                action: action
+            )
         )
         dismiss()
     }

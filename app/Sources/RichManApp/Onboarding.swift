@@ -180,7 +180,7 @@ struct OnboardingView: View {
             .padding(16)
             .background(RM.surface, in: RoundedRectangle(cornerRadius: 14))
 
-            Text("ゾーン判定は端末内で行い、位置情報をサーバーに送りません。")
+            Text("ゾーン判定は端末内で行います。")
                 .font(.caption)
                 .foregroundStyle(RM.onSurfaceVariant)
                 .multilineTextAlignment(.center)

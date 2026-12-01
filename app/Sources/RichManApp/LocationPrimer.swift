@@ -25,7 +25,7 @@ struct LocationPrimer: View {
                     benefit(
                         "lock.shield.fill",
                         "場所に応じて自動で保護",
-                        "自宅に着いたら自動ロック、職場では履歴を消去。ゾーン判定は端末内だけで、位置情報をサーバーに送りません。"
+                        "自宅に着いたら自動ロック、職場では履歴を消去。ゾーン判定は端末内で行います。"
                     )
                     benefit(
                         "map.fill",
@@ -35,7 +35,7 @@ struct LocationPrimer: View {
                     benefit(
                         "hand.raised.fill",
                         "必要なときだけ",
-                        "位置情報はプライバシーゾーンの判定にのみ使い、端末内で処理します。サーバーには送りません。"
+                        "位置情報はプライバシーゾーンの判定に使います。"
                     )
 
                     Button {

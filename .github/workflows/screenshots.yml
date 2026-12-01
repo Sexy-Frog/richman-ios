@@ -116,7 +116,8 @@ jobs:
           shoot settings -rm.tab 2 -rm.privacyTutorialSeen 1
           xcrun simctl privacy "$UDID" grant location works.kelvins.richman || true
           xcrun simctl location "$UDID" set 35.6812,139.7671 || true
-          shoot zone -rm.zone 1 -rm.tab 2 -rm.privacyTutorialSeen 1 -rm.mapDirect 1
+          shoot zones -rm.zone 1 -rm.multiZone 1 -rm.tab 2 -rm.privacyTutorialSeen 1 -rm.privacyZones 1
+          shoot zone -rm.zone 1 -rm.multiZone 1 -rm.tab 2 -rm.privacyTutorialSeen 1 -rm.mapDirect 1
           sleep 8
           snap shots/zone.png
           xcrun simctl spawn "$UDID" log show --last 3m \
