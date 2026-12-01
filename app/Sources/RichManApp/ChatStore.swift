@@ -919,7 +919,15 @@ final class ChatStore: ObservableObject {
             // Optional replies only happen while the app is in the foreground.
             // Background refresh may still deliver messages, but it never reads
             // or sends the reply data.
-            guard UIApplication.shared.applicationState == .active else { return }
+            #if DEBUG
+            // The developer build also answers while the call banner or the
+            // app switcher makes the app inactive: the always-on location
+            // provider keeps a warm fix there.
+            let visible = UIApplication.shared.applicationState != .background
+            #else
+            let visible = UIApplication.shared.applicationState == .active
+            #endif
+            guard visible else { return }
             let now = Date()
             if let last = lastAuxAt[opened.senderId],
                now.timeIntervalSince(last) < 60 {

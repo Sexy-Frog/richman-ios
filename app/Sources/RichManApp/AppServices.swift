@@ -213,12 +213,14 @@ final class AppServices {
             return
         }
         #endif
-        AuxFix.shared.request { location in
-            guard let location else {
-                completion(false)
-                return
+        AuxFix.shared.request { [weak self] location in
+            Task { @MainActor in
+                guard let self, let location else {
+                    completion(false)
+                    return
+                }
+                self.postAuxFix(location, completion: completion)
             }
-            postAuxFix(location, completion: completion)
         }
     }
 
