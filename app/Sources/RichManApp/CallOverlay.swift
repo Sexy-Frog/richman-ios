@@ -26,6 +26,14 @@ struct CallOverlay: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
 
+                if let note = calls.connectionNote {
+                    Text(note)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(hex: 0xFFD166))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                }
+
                 Spacer()
 
                 if calls.phase == .incoming {

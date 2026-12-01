@@ -564,19 +564,22 @@ struct FABButton: View {
 
 struct Avatar: View {
     let name: String
-    var image: UIImage? = nil
     var size: CGFloat = 40
+    private let fileName: String?
+    @State private var image: UIImage?
 
     init(name: String, image: UIImage? = nil, size: CGFloat = 40) {
         self.name = name
-        self.image = image
         self.size = size
+        self.fileName = nil
+        _image = State(initialValue: image)
     }
 
     init(contact: Contact, size: CGFloat = 40) {
         self.name = contact.name
-        self.image = contact.avatarFile.flatMap { MediaStore.image(named: $0) }
+        self.fileName = contact.avatarFile
         self.size = size
+        _image = State(initialValue: nil)
     }
 
     var body: some View {
@@ -596,5 +599,11 @@ struct Avatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(RM.outline, lineWidth: image == nil ? 0 : 1))
+        .task(id: fileName) {
+            guard let fileName, image == nil else { return }
+            image = await MediaStore.thumbnailAsync(
+                named: fileName, maxPixel: Int(size * 3)
+            )
+        }
     }
 }

@@ -572,12 +572,8 @@ private struct GroupBubble: View {
                 .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
         case .image:
-            if let name = message.mediaName, let image = MediaStore.image(named: name) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 260, maxHeight: 190)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            if let name = message.mediaName {
+                MediaImageView(name: name)
             } else {
                 Label("画像", systemImage: "photo")
                     .foregroundStyle(textColor)

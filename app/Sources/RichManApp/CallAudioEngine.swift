@@ -24,6 +24,7 @@ final class CallAudioEngine {
     private var running = false
     private var playing = false
     private var prebuffer = 2
+    private var lastPcm: [Int16] = []
 
     var onChunk: ((Data) -> Void)?
     /// Reports the real output route after a speaker toggle or a route change.
@@ -68,6 +69,10 @@ final class CallAudioEngine {
 
     private func startEngine() throws {
         let input = engine.inputNode
+        // Apple's voice-processing chain gives the same echo cancellation,
+        // noise suppression and gain control Signal gets from WebRTC. It must
+        // be enabled before the input format is read.
+        try? input.setVoiceProcessingEnabled(true)
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.channelCount > 0, inputFormat.sampleRate > 0,
               let converter = AVAudioConverter(from: inputFormat, to: format) else {
@@ -245,7 +250,33 @@ final class CallAudioEngine {
     /// playback starts; a deep backlog drops new frames instead of growing
     /// latency without bound.
     func enqueue(_ data: Data) {
-        let pcm = Adpcm.decode(data)
+        play(Adpcm.decode(data))
+    }
+
+    /// Packet-loss concealment: when a frame never arrives, replay the last
+    /// one at reduced volume so the stream keeps a natural cadence instead of
+    /// clicking and stalling.
+    func conceal() {
+        lock.lock()
+        let last = lastPcm
+        lock.unlock()
+        guard !last.isEmpty else { return }
+        var faded = last
+        for i in 0..<faded.count {
+            faded[i] = Int16(Double(faded[i]) * 0.55)
+        }
+        play(faded)
+    }
+
+    /// Resume playback after an interruption, route change or network handoff.
+    func resumeIfNeeded() {
+        guard running else { return }
+        if !engine.isRunning { rebuild() }
+        lock.lock(); playing = false; queuedBuffers = 0; lock.unlock()
+        applySpeaker(wantsSpeaker, retry: true)
+    }
+
+    private func play(_ pcm: [Int16]) {
         guard !pcm.isEmpty else { return }
         lock.lock()
         let backlog = queuedBuffers
@@ -262,6 +293,7 @@ final class CallAudioEngine {
             channel.update(from: base, count: pcm.count)
         }
         lock.lock()
+        lastPcm = pcm
         queuedBuffers += 1
         let start = !playing && queuedBuffers >= prebuffer
         if start { playing = true }

@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVFoundation
+import Network
 import RichManCore
 
 /// App-to-app voice call. Signaling and ADPCM audio travel through the same
@@ -17,6 +18,8 @@ final class CallStore: ObservableObject {
     @Published private(set) var seconds = 0
     @Published private(set) var muted = false
     @Published private(set) var speaker = false
+    /// Shown while audio stops arriving (network handoff, Tor hiccup).
+    @Published private(set) var connectionNote: String?
     @Published private(set) var error: String?
     /// True while the system CallKit UI owns the call (app was backgrounded
     /// when the offer arrived). The in-app overlay stays hidden in that case.
@@ -31,6 +34,11 @@ final class CallStore: ObservableObject {
     /// Cap on audio packets waiting for Tor. Dropping frames keeps latency
     /// bounded instead of letting the call fall seconds behind.
     private var audioInFlight = 0
+    private var lastAudioAt: Date?
+    private var watchdog: Timer?
+    private let pathMonitor = NWPathMonitor()
+    private var pathSatisfied = true
+    private var monitoring = false
     /// Reorder buffer: relay/Tor can deliver audio packets out of order, and
     /// retries can duplicate them. Play in sequence and skip a lost packet
     /// after a short wait.
@@ -98,6 +106,7 @@ final class CallStore: ObservableObject {
             self.send(CallSignal(t: MessageType.callOffer.rawValue,
                                  id: self.callId, sr: 16_000))
             self.onFastPolling?(true, self.peerId)
+            CallRinger.shared.startOutgoing()
             self.armTimeout("応答がありません")
         }
     }
@@ -209,6 +218,7 @@ final class CallStore: ObservableObject {
             // The VoIP push already put the native call screen on the lock
             // screen; update its caller name once the offer is decrypted.
             CallKitManager.shared.updateCaller(name: peerName)
+            CallRinger.shared.startIncoming()
             armTimeout("応答がありません")
             if acceptWhenOffered {
                 acceptWhenOffered = false
@@ -255,6 +265,8 @@ final class CallStore: ObservableObject {
             return
         }
         guard let data = try? Base64URL.decode(packet.d) else { return }
+        lastAudioAt = Date()
+        if connectionNote != nil { connectionNote = nil }
         let seq = packet.seq
         guard let expected = audioExpected else {
             audioExpected = seq + 1
@@ -293,6 +305,7 @@ final class CallStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard let self, !Task.isCancelled else { return }
             guard let next = self.audioBuffered.keys.min() else { return }
+            self.audio?.conceal()
             self.audioExpected = next
             self.drainAudioBuffer()
         }
@@ -301,6 +314,7 @@ final class CallStore: ObservableObject {
     // MARK: audio lifecycle
 
     private func activate() {
+        CallRinger.shared.stop()
         timeoutTask?.cancel()
         timeoutTask = nil
         phase = .active
@@ -313,6 +327,7 @@ final class CallStore: ObservableObject {
         audioGapTask = nil
         wasActive = true
         startTimer()
+        startConnectionWatch()
         onFastPolling?(true, peerId)
         ensureMic { [weak self] granted in
             guard let self else { return }
@@ -401,6 +416,8 @@ final class CallStore: ObservableObject {
         timeoutTask = nil
         timer?.invalidate()
         timer = nil
+        CallRinger.shared.stop()
+        stopConnectionWatch()
         audio?.stop()
         audio = nil
         audioInFlight = 0
@@ -413,6 +430,7 @@ final class CallStore: ObservableObject {
         seconds = 0
         muted = false
         speaker = false
+        connectionNote = nil
         acceptWhenOffered = false
         self.error = error
         phase = .idle
@@ -420,6 +438,54 @@ final class CallStore: ObservableObject {
             onCallEnded?(endedPeer, duration, outgoing, missed)
         }
         onCallFinished?()
+    }
+
+    // MARK: connection watch
+
+    /// Signal-style resilience: keep the call alive through a Wi-Fi/cellular
+    /// handoff, rebuild the engine when the path changes, and tell the user
+    /// when audio stops flowing instead of ending the call silently.
+    private func startConnectionWatch() {
+        guard !monitoring else { return }
+        monitoring = true
+        lastAudioAt = Date()
+        watchdog?.invalidate()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
+            [weak self] _ in
+            Task { @MainActor in self?.checkConnection() }
+        }
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self else { return }
+                let ok = path.status == .satisfied
+                guard ok != self.pathSatisfied else { return }
+                self.pathSatisfied = ok
+                self.audioExpected = nil
+                self.audioBuffered.removeAll()
+                self.audio?.resumeIfNeeded()
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "call.path"))
+    }
+
+    private func stopConnectionWatch() {
+        guard monitoring else { return }
+        monitoring = false
+        watchdog?.invalidate()
+        watchdog = nil
+        pathMonitor.cancel()
+        connectionNote = nil
+    }
+
+    private func checkConnection() {
+        guard phase == .active else { return }
+        let idle = Date().timeIntervalSince(lastAudioAt ?? Date())
+        if idle > 12 {
+            connectionNote = "音声が届いていません。通信環境を確認してください"
+            audio?.resumeIfNeeded()
+        } else if idle > 4 {
+            connectionNote = "接続が不安定です。再接続しています…"
+        }
     }
 
     private func armTimeout(_ message: String) {

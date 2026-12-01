@@ -13,7 +13,7 @@ enum LocalStore {
     private static let account = "db-key"
     private static let version: UInt8 = 1
 
-    struct State: Codable {
+    struct State: Codable, @unchecked Sendable {
         var contacts: [Contact]
         var groups: [ChatGroup]
         var messages: [String: [ChatMessage]]
@@ -91,7 +91,22 @@ enum LocalStore {
         #endif
     }
 
+    /// Serialises encoding, sealing and the file write off the main thread;
+    /// persisting a large history used to hitch the UI after every message.
+    private static let saveQueue = DispatchQueue(
+        label: "works.kelvins.richman.state.save", qos: .utility
+    )
+
     static func save(_ state: State) {
+        saveQueue.async { saveNow(state) }
+    }
+
+    /// Blocking variant for teardown/wipe paths.
+    static func saveAndWait(_ state: State) {
+        saveQueue.sync { saveNow(state) }
+    }
+
+    private static func saveNow(_ state: State) {
         guard let key = loadOrCreateKey(),
               let plain = try? JSONEncoder().encode(state),
               let box = try? AES.GCM.seal(plain, using: key),
@@ -109,10 +124,13 @@ enum LocalStore {
         PrivacyStorage.excludeFromBackup(fileURL)
     }
 
-    /// Emergency wipe: delete the ciphertext and destroy its key.
+    /// Emergency wipe: delete the ciphertext and destroy its key. Runs after
+    /// any queued save so a late write cannot resurrect the file.
     static func wipe() {
-        try? FileManager.default.removeItem(at: fileURL)
-        deleteKey()
+        saveQueue.sync {
+            try? FileManager.default.removeItem(at: fileURL)
+            deleteKey()
+        }
     }
 
     // MARK: keychain

@@ -273,10 +273,7 @@ struct ChatView: View {
             NavigationStack {
                 ZStack {
                     Color.black.ignoresSafeArea()
-                    Image(uiImage: preview.image)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(8)
+                    FullImageView(name: preview.name)
                 }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -345,7 +342,7 @@ struct ChatView: View {
                 onReply: handleReply,
                 onDelete: { store.deleteMessage($0, in: contact.id, everyone: false) },
                 onDeleteEveryone: { store.deleteMessage($0, in: contact.id, everyone: true) },
-                onOpenImage: { imagePreview = ImagePreview(image: $0) },
+                onOpenImage: { imagePreview = ImagePreview(name: $0) },
                 onAcceptInvite: acceptInvite,
                 onDeclineInvite: declineInvite
             )
@@ -599,9 +596,35 @@ struct ChatView: View {
 
 // MARK: - bubbles
 
+/// Full-size image viewer. The bubble shows a downsampled thumbnail; the full
+/// image is decoded here, off the main thread, only when opened.
+private struct FullImageView: View {
+    let name: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(8)
+            } else {
+                ProgressView()
+                    .tint(.white)
+            }
+        }
+        .task(id: name) {
+            image = await MediaStore.thumbnailAsync(
+                named: name, maxPixel: 2200
+            )
+        }
+    }
+}
+
 private struct ImagePreview: Identifiable {
     let id = UUID()
-    let image: UIImage
+    let name: String
 }
 
 private struct MessageBubble: View {
@@ -610,7 +633,7 @@ private struct MessageBubble: View {
     let onReply: (ChatMessage) -> Void
     let onDelete: (ChatMessage) -> Void
     let onDeleteEveryone: (ChatMessage) -> Void
-    let onOpenImage: (UIImage) -> Void
+    let onOpenImage: (String) -> Void
     let onAcceptInvite: (ChatMessage) -> Void
     let onDeclineInvite: (ChatMessage) -> Void
 
@@ -733,13 +756,10 @@ private struct MessageBubble: View {
                 .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
         case .image:
-            if let name = message.mediaName, let image = MediaStore.image(named: name) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 260, maxHeight: 190)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .onTapGesture { onOpenImage(image) }
+            if let name = message.mediaName {
+                MediaImageView(name: name) { name in
+                    onOpenImage(name)
+                }
             } else {
                 Label("画像", systemImage: "photo")
                     .foregroundStyle(textColor)
