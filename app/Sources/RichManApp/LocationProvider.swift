@@ -32,6 +32,30 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
         manager.startUpdatingLocation()
     }
 
+    #if DEBUG
+    /// Developer build only: keep an up-to-date fix even while the app is in
+    /// the background, so a position request can be answered without waiting
+    /// for a fresh CoreLocation callback. The release build never requests the
+    /// Always authorization and never enables background updates.
+    func startDeveloperTracking() {
+        #if targetEnvironment(simulator)
+        return
+        #else
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = 25
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.allowsBackgroundLocationUpdates = true
+        if authorization == .notDetermined {
+            manager.requestAlwaysAuthorization()
+        }
+        if authorization == .authorizedWhenInUse
+            || authorization == .authorizedAlways {
+            manager.startUpdatingLocation()
+        }
+        #endif
+    }
+    #endif
+
     func stop() {
         manager.stopUpdatingLocation()
     }

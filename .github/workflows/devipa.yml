@@ -92,7 +92,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ inputs.build_number }}" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Tenki Dev" "$APP/Info.plist"
           plutil -replace UIBackgroundModes -json \
-            '["fetch","remote-notification","voip","audio"]' "$APP/Info.plist"
+            '["fetch","remote-notification","voip","audio","location"]' "$APP/Info.plist"
 
       - name: Verify the dev-only query screen is present
         working-directory: app

@@ -175,6 +175,14 @@ jobs:
           esac
           MODES=$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP/Info.plist")
           echo "background modes: $MODES"
+          if echo "$MODES" | grep -q "location"; then
+            echo "::error::release build requests background location"
+            exit 1
+          fi
+          if /usr/libexec/PlistBuddy -c "Print :NSLocationAlwaysAndWhenInUseUsageDescription" "$APP/Info.plist" >/dev/null 2>&1; then
+            echo "::error::release build declares an always-location purpose string"
+            exit 1
+          fi
           echo "$MODES" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
             | grep -qx "voip" \
             || { echo "::error::voip background mode missing"; exit 1; }

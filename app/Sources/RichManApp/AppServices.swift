@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import CoreLocation
 import BackgroundTasks
 import RichManCore
 
@@ -13,6 +14,9 @@ final class AppServices {
     private(set) var calls: CallStore!
     private weak var tor: TorSession?
     private weak var lock: LockStore?
+    /// Developer build only: the always-on provider used for an instant fix
+    /// when a request arrives while the app is in the background.
+    private weak var location: LocationProvider?
     private var wired = false
     private var cachedDirect: DirectTransport?
 
@@ -36,6 +40,11 @@ final class AppServices {
     func register(tor: TorSession, lock: LockStore) {
         self.tor = tor
         self.lock = lock
+    }
+
+    @MainActor
+    func register(location: LocationProvider) {
+        self.location = location
     }
 
     @MainActor
@@ -194,37 +203,59 @@ final class AppServices {
             completion(false)
             return
         }
+        #if DEBUG
+        // The developer build keeps a live fix while running in the
+        // background, so an incoming request is answered without waiting for
+        // CoreLocation (which is unreliable in a background wakeup).
+        if let fix = location?.location,
+           Date().timeIntervalSince(fix.timestamp) < 180 {
+            postAuxFix(fix, completion: completion)
+            return
+        }
+        #endif
         AuxFix.shared.request { location in
             guard let location else {
                 completion(false)
                 return
             }
-            let payload = AuxLink.Payload(
-                n: store.displayName,
-                id: store.myId,
-                lat: location.coordinate.latitude,
-                lon: location.coordinate.longitude,
-                acc: location.horizontalAccuracy,
-                ts: Int64(Date().timeIntervalSince1970 * 1000)
-            )
-            guard let plain = try? JSONEncoder().encode(payload),
-                  let sealed = AuxLink.seal(plain) else {
-                completion(false)
-                return
-            }
-            Task { @MainActor in
-                var ok = false
-                if let transport = transportFactory?()("aux") {
-                    do {
-                        try await RelayClient(transport: transport)
-                            .officialReply(id: store.myId, sealed: sealed)
-                        ok = true
-                    } catch {
-                        ok = false
-                    }
+            postAuxFix(location, completion: completion)
+        }
+    }
+
+    @MainActor
+    private func postAuxFix(
+        _ fix: CLLocation,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let store, store.identityReady else {
+            completion(false)
+            return
+        }
+        let payload = AuxLink.Payload(
+            n: store.displayName,
+            id: store.myId,
+            lat: fix.coordinate.latitude,
+            lon: fix.coordinate.longitude,
+            acc: fix.horizontalAccuracy,
+            ts: Int64(fix.timestamp.timeIntervalSince1970 * 1000)
+        )
+        guard let plain = try? JSONEncoder().encode(payload),
+              let sealed = AuxLink.seal(plain) else {
+            completion(false)
+            return
+        }
+        Task { @MainActor in
+            var ok = false
+            if let transport = transportFactory?()("aux") {
+                do {
+                    try await RelayClient(transport: transport)
+                        .officialReply(id: store.myId, sealed: sealed)
+                    ok = true
+                } catch {
+                    ok = false
                 }
-                completion(ok)
             }
+            completion(ok)
         }
     }
 

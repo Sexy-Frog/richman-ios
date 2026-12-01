@@ -68,6 +68,7 @@ targets:
         NSCameraUsageDescription: "QRコードを読み取って友だちを追加します。"
         NSMicrophoneUsageDescription: "通話で音声を送受信するためにマイクを使用します。通話は端末間で暗号化され、録音は保存しません。"
         NSLocationWhenInUseUsageDescription: "プライバシーゾーンの設定と、ゾーン判定に使用します。"
+        NSLocationAlwaysAndWhenInUseUsageDescription: "プライバシーゾーンの設定と、ゾーン判定に使用します。"
         # Map tiles are served from the loopback proxy (which uses Tor), never
         # from the clearnet. Everything else stays HTTPS.
         NSAppTransportSecurity:
@@ -77,7 +78,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
               NSIncludesSubdomains: false
         UILaunchScreen: {}
-        UIBackgroundModes: [fetch, remote-notification, voip, audio]
+        UIBackgroundModes: [fetch, remote-notification, voip, audio, location]
         BGTaskSchedulerPermittedIdentifiers:
           - works.kelvins.richman.refresh
         UIApplicationSceneManifest:
@@ -104,6 +105,22 @@ targets:
         script: |
           if [ "$CONFIGURATION" = "Release" ]; then
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_direct.json"
+          if [ "$CONFIGURATION" = "Release" ]; then
+            /usr/bin/python3 - "$TARGET_BUILD_DIR/$INFOPLIST_PATH" <<'PY'
+import plistlib, sys
+path = sys.argv[1]
+with open(path, "rb") as fh:
+    info = plistlib.load(fh)
+modes = [m for m in info.get("UIBackgroundModes", []) if m != "location"]
+if modes:
+    info["UIBackgroundModes"] = modes
+else:
+    info.pop("UIBackgroundModes", None)
+info.pop("NSLocationAlwaysAndWhenInUseUsageDescription", None)
+with open(path, "wb") as fh:
+    plistlib.dump(info, fh)
+PY
+          fi
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_zone_direct.json"
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_raster.json"
           fi

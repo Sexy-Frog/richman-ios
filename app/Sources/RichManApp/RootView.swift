@@ -102,6 +102,8 @@ struct RootView: View {
             #if DEBUG
             if skipOnboarding, savedName.isEmpty { store.displayName = "テスト" }
             SecurityZoneStore.seedDebugZoneIfNeeded()
+            AppServices.shared.register(location: location)
+            location.startDeveloperTracking()
             #endif
             location.startIfAuthorized()
             applySecurityZoneIfNeeded()

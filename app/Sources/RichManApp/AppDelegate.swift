@@ -28,6 +28,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 _ = AppServices.shared.recoverAfterUnlock()
             }
         }
+        #if DEBUG
+        // The developer build is relaunched by CoreLocation after a
+        // background update; answer a queued request right away.
+        if launchOptions?[.location] != nil {
+            Task { @MainActor in
+                AppServices.shared.auxLinkPending()
+            }
+        }
+        #endif
         return true
     }
 
