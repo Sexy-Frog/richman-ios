@@ -364,7 +364,8 @@ final class ChatStore: ObservableObject {
         Task {
             if let alert {
                 try? await service.registerPush(
-                    token: alert, boxes: [], clear: true
+                    token: alert, boxes: [], clear: true,
+                    uid: myId, name: displayName
                 )
             }
             if let voip {
