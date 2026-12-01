@@ -31,6 +31,12 @@ final class CallStore: ObservableObject {
     /// Cap on audio packets waiting for Tor. Dropping frames keeps latency
     /// bounded instead of letting the call fall seconds behind.
     private var audioInFlight = 0
+    /// Reorder buffer: relay/Tor can deliver audio packets out of order, and
+    /// retries can duplicate them. Play in sequence and skip a lost packet
+    /// after a short wait.
+    private var audioExpected: Int64?
+    private var audioBuffered: [Int64: Data] = [:]
+    private var audioGapTask: Task<Void, Never>?
 
     /// Wired by RootView.
     var sendPayload: ((String, Data, Bool, Bool, (() -> Void)?) -> Void)?
@@ -249,7 +255,47 @@ final class CallStore: ObservableObject {
             return
         }
         guard let data = try? Base64URL.decode(packet.d) else { return }
-        audio?.enqueue(data)
+        let seq = packet.seq
+        guard let expected = audioExpected else {
+            audioExpected = seq + 1
+            audio?.enqueue(data)
+            return
+        }
+        if seq < expected { return }          // duplicate or too late
+        if seq == expected {
+            audio?.enqueue(data)
+            audioExpected = expected + 1
+            drainAudioBuffer()
+            return
+        }
+        guard audioBuffered.count < 8 else { return }
+        audioBuffered[seq] = data
+        scheduleGapFlush()
+    }
+
+    private func drainAudioBuffer() {
+        guard var expected = audioExpected else { return }
+        while let data = audioBuffered.removeValue(forKey: expected) {
+            audio?.enqueue(data)
+            expected += 1
+        }
+        audioExpected = expected
+        audioGapTask?.cancel()
+        audioGapTask = nil
+        if !audioBuffered.isEmpty { scheduleGapFlush() }
+    }
+
+    /// A lost packet must not stall the stream: after 250 ms skip the gap and
+    /// play the oldest buffered packet.
+    private func scheduleGapFlush() {
+        audioGapTask?.cancel()
+        audioGapTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self, !Task.isCancelled else { return }
+            guard let next = self.audioBuffered.keys.min() else { return }
+            self.audioExpected = next
+            self.drainAudioBuffer()
+        }
     }
 
     // MARK: audio lifecycle
@@ -261,6 +307,10 @@ final class CallStore: ObservableObject {
         seconds = 0
         seq = 0
         audioInFlight = 0
+        audioExpected = nil
+        audioBuffered.removeAll()
+        audioGapTask?.cancel()
+        audioGapTask = nil
         wasActive = true
         startTimer()
         onFastPolling?(true, peerId)
@@ -354,6 +404,10 @@ final class CallStore: ObservableObject {
         audio?.stop()
         audio = nil
         audioInFlight = 0
+        audioExpected = nil
+        audioBuffered.removeAll()
+        audioGapTask?.cancel()
+        audioGapTask = nil
         onFastPolling?(false, nil)
         callId = ""
         seconds = 0

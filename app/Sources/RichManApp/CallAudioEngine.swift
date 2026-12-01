@@ -32,6 +32,7 @@ final class CallAudioEngine {
     var onInterruption: ((Bool) -> Void)?
 
     private var wantsSpeaker = false
+    private var tapInstalled = false
     private var observers: [NSObjectProtocol] = []
 
     init(rate: Int) {
@@ -74,11 +75,12 @@ final class CallAudioEngine {
         }
         self.converter = converter
 
-        input.removeTap(onBus: 0)
+        if tapInstalled { input.removeTap(onBus: 0) }
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) {
             [weak self] buffer, _ in
             self?.capture(buffer)
         }
+        tapInstalled = true
 
         if player.engine == nil {
             engine.attach(player)
@@ -101,7 +103,8 @@ final class CallAudioEngine {
         lock.unlock()
         stopObservers()
         if engine.isRunning {
-            engine.inputNode.removeTap(onBus: 0)
+            if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
+            tapInstalled = false
             player.stop()
             engine.stop()
         }
@@ -119,9 +122,6 @@ final class CallAudioEngine {
 
     private func applySpeaker(_ value: Bool, retry: Bool) {
         let session = AVAudioSession.sharedInstance()
-        if !session.isActive {
-            try? configureSession()
-        }
         do {
             try session.overrideOutputAudioPort(value ? .speaker : .none)
         } catch {
