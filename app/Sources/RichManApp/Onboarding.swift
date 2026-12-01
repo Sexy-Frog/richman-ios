@@ -60,7 +60,7 @@ struct OnboardingView: View {
         (
             "eye.slash.fill",
             "追跡しません",
-            "電話番号も連絡先のアップロードも不要。位置情報をバックグラウンドで取得しません。"
+            "電話番号も連絡先のアップロードも不要。位置情報はゾーン判定にのみ使います。"
         ),
         (
             "location.circle.fill",

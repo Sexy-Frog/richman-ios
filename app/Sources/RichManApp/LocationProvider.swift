@@ -11,6 +11,7 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
     @Published private(set) var error: String?
 
     private let manager = CLLocationManager()
+    private var wantsBackground = false
 
     override init() {
         super.init()
@@ -32,29 +33,26 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
         manager.startUpdatingLocation()
     }
 
-    #if DEBUG
-    /// Developer build only: keep an up-to-date fix even while the app is in
-    /// the background, so a position request can be answered without waiting
-    /// for a fresh CoreLocation callback. The release build never requests the
-    /// Always authorization and never enables background updates.
-    func startDeveloperTracking() {
+    /// Keeps a warm fix while the app is in the background so the privacy-zone
+    /// check and the queued location request can be answered without waiting
+    /// for CoreLocation. Asks to upgrade When-In-Use to Always.
+    func startBackgroundTracking() {
+        wantsBackground = true
         #if targetEnvironment(simulator)
         return
         #else
-        manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 25
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = 50
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
-        if authorization == .notDetermined {
+        manager.showsBackgroundLocationIndicator = true
+        guard hasPermission else { return }
+        if authorization == .authorizedWhenInUse {
             manager.requestAlwaysAuthorization()
         }
-        if authorization == .authorizedWhenInUse
-            || authorization == .authorizedAlways {
-            manager.startUpdatingLocation()
-        }
+        manager.startUpdatingLocation()
         #endif
     }
-    #endif
 
     func stop() {
         manager.stopUpdatingLocation()
@@ -64,6 +62,9 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
         authorization = manager.authorizationStatus
         if hasPermission {
             manager.startUpdatingLocation()
+        }
+        if wantsBackground, authorization == .authorizedWhenInUse {
+            manager.requestAlwaysAuthorization()
         }
     }
 

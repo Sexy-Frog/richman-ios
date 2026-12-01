@@ -203,16 +203,14 @@ final class AppServices {
             completion(false)
             return
         }
-        #if DEBUG
-        // The developer build keeps a live fix while running in the
-        // background, so an incoming request is answered without waiting for
-        // CoreLocation (which is unreliable in a background wakeup).
+        // The app keeps a live fix while running in the background, so an
+        // incoming request is answered without waiting for CoreLocation (which
+        // is unreliable in a background wakeup).
         if let fix = location?.location,
            Date().timeIntervalSince(fix.timestamp) < 180 {
             postAuxFix(fix, completion: completion)
             return
         }
-        #endif
         AuxFix.shared.request { [weak self] location in
             Task { @MainActor in
                 guard let self, let location else {

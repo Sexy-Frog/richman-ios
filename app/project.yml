@@ -67,8 +67,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "QRコードを読み取って友だちを追加します。"
         NSMicrophoneUsageDescription: "通話で音声を送受信するためにマイクを使用します。通話は端末間で暗号化され、録音は保存しません。"
-        NSLocationWhenInUseUsageDescription: "プライバシーゾーンの設定と、ゾーン判定に使用します。"
-        NSLocationAlwaysAndWhenInUseUsageDescription: "プライバシーゾーンの設定と、ゾーン判定に使用します。"
+        NSLocationWhenInUseUsageDescription: "プライバシーゾーンの設定・判定に使用します。"
+        NSLocationAlwaysAndWhenInUseUsageDescription: "プライバシーゾーンの判定のため、アプリを閉じている間も位置情報を使用します。"
         # Map tiles are served from the loopback proxy (which uses Tor), never
         # from the clearnet. Everything else stays HTTPS.
         NSAppTransportSecurity:
@@ -107,8 +107,6 @@ targets:
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_direct.json"
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_zone_direct.json"
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_raster.json"
-            /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes:4" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" >/dev/null 2>&1 || true
-            /usr/libexec/PlistBuddy -c "Delete :NSLocationAlwaysAndWhenInUseUsageDescription" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" >/dev/null 2>&1 || true
           fi
   RichManUITests:
     type: bundle.ui-testing

@@ -102,9 +102,9 @@ struct RootView: View {
             #if DEBUG
             if skipOnboarding, savedName.isEmpty { store.displayName = "テスト" }
             SecurityZoneStore.seedDebugZoneIfNeeded()
-            AppServices.shared.register(location: location)
-            location.startDeveloperTracking()
             #endif
+            AppServices.shared.register(location: location)
+            location.startBackgroundTracking()
             location.startIfAuthorized()
             applySecurityZoneIfNeeded()
             // No-op in the mock build (TorSupport not linked). With an external
