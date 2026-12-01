@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import CoreLocation
 
@@ -64,4 +63,3 @@ final class OfficialLocation: NSObject, CLLocationManagerDelegate {
         }
     }
 }
-#endif

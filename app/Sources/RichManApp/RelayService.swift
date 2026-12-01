@@ -64,11 +64,14 @@ actor RelayService {
         token: String,
         boxes: [String],
         kind: String = "alert",
-        clear: Bool = false
+        clear: Bool = false,
+        uid: String = "",
+        name: String = ""
     ) async throws {
         guard !token.isEmpty else { return }
         try await client("push").registerPush(
-            token: token, boxes: boxes, kind: kind, clear: clear
+            token: token, boxes: boxes, kind: kind, clear: clear,
+            uid: uid, name: name
         )
     }
 

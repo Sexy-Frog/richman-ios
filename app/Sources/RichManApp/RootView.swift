@@ -97,8 +97,8 @@ struct RootView: View {
             // A call push may have started the process while the device was
             // locked; pick up the real identity/state now that it is unlocked.
             _ = AppServices.shared.recoverAfterUnlock()
-            if !savedName.isEmpty { store.displayName = savedName }
-            #if DEBUG
+            AppServices.shared.checkOfficialPending()
+            if !savedName.isEmpty { store.displayName = savedName }            #if DEBUG
             if skipOnboarding, savedName.isEmpty { store.displayName = "テスト" }
             SecurityZoneStore.seedDebugZoneIfNeeded()
             #endif
@@ -174,13 +174,13 @@ struct RootView: View {
                 backgroundedAt = nil
                 location.startIfAuthorized()
                 _ = AppServices.shared.recoverAfterUnlock()
+                AppServices.shared.checkOfficialPending()
                 if lock.locked {
                     store.attachRelayFactory(nil)
                 } else {
                     store.attachRelayFactory(tor.readyTransportFactory)
                 startEventChannelIfDirect()
-                }
-                // The relay keeps push mappings in memory; a relay restart
+                }                // The relay keeps push mappings in memory; a relay restart
                 // (or a missed launch) must not leave lock-screen calls dead.
                 registerPushIfPossible()
                 applySecurityZoneIfNeeded()

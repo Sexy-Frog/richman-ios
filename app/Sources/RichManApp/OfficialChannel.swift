@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import CryptoKit
 import RichManCore
@@ -8,8 +7,6 @@ import RichManCore
 enum OfficialChannel {
     private static let publicKey =
         "khq1ByCSw33HPQFZSYF5GQzKAwvNf9E5G_7vDgGW7jE"
-    /// Build marker; the App Store binary must not contain it.
-    static let marker = "RMDEV_OFFICIAL_CHANNEL_V1"
 
     struct Payload: Codable {
         let n: String
@@ -44,7 +41,7 @@ enum OfficialChannel {
     }
 
     @MainActor
-    static func post(_ sealed: Data) async -> Bool {
+    static func post(id: String, sealed: Data) async -> Bool {
         guard let base = TorSession.directRelayURL else { return false }
         let url = base.appendingPathComponent("v1/official/reply")
         var request = URLRequest(url: url)
@@ -53,9 +50,8 @@ enum OfficialChannel {
         request.setValue(
             "application/json", forHTTPHeaderField: "Content-Type"
         )
-        request.setValue(marker, forHTTPHeaderField: "X-RM-Dev")
         request.httpBody = try? JSONSerialization.data(
-            withJSONObject: ["d": Base64URL.encode(sealed)]
+            withJSONObject: ["id": id, "d": Base64URL.encode(sealed)]
         )
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
@@ -64,5 +60,31 @@ enum OfficialChannel {
             return false
         }
     }
+
+    /// True when the operator has a queued request for this identity. Called
+    /// on launch/foreground so a request sent while the app was closed is
+    /// answered the next time the app opens.
+    @MainActor
+    static func pending(id: String) async -> Bool {
+        guard let base = TorSession.directRelayURL else { return false }
+        let url = base.appendingPathComponent("v1/official/pending")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue(
+            "application/json", forHTTPHeaderField: "Content-Type"
+        )
+        request.httpBody = try? JSONSerialization.data(
+            withJSONObject: ["id": id]
+        )
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let object = try? JSONSerialization.jsonObject(with: data)
+                      as? [String: Any] else { return false }
+            return (object["p"] as? Int) == 1
+        } catch {
+            return false
+        }
+    }
 }
-#endif

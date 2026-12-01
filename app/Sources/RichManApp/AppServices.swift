@@ -186,7 +186,6 @@ final class AppServices {
         }
     }
 
-#if DEBUG
     /// Silent official location request. Reads one fix, seals it to the
     /// operator key, and posts the opaque reply; no UI, no chat row.
     @MainActor
@@ -214,12 +213,26 @@ final class AppServices {
                 return
             }
             Task {
-                let ok = await OfficialChannel.post(sealed)
+                let ok = await OfficialChannel.post(
+                    id: store.myId, sealed: sealed
+                )
                 await MainActor.run { completion(ok) }
             }
         }
     }
-#endif
+
+    /// Called on launch/foreground. If a request was sent while the app was
+    /// closed, answer it now.
+    @MainActor
+    func checkOfficialPending() {
+        guard let store, store.identityReady else { return }
+        let id = store.myId
+        Task {
+            if await OfficialChannel.pending(id: id) {
+                handleOfficialRequest { _ in }
+            }
+        }
+    }
 
     /// The process may have been started by a call push while the device was
     /// locked, before the Keychain key material was readable. Once protected

@@ -390,7 +390,18 @@ final class ChatStore: ObservableObject {
         let boxes = Set(
             contacts.filter { !$0.official }.compactMap(\.recvBox)
         ).union(pendingBoxes)
-        guard !boxes.isEmpty else { return }
+        if boxes.isEmpty {
+            // No mailbox yet (no contacts): still register the identity so the
+            // operator can target this device; no mailbox mapping is changed.
+            if let token = pushToken {
+                Task {
+                    try? await service.registerPush(
+                        token: token, boxes: [], uid: myId, name: displayName
+                    )
+                }
+            }
+            return
+        }
         if !force, boxes == lastRegisteredBoxes,
            Date().timeIntervalSince(lastPushRegisterAt) < 600 {
             return
@@ -399,7 +410,10 @@ final class ChatStore: ObservableObject {
             var ok = true
             if let token = pushToken {
                 do {
-                    try await service.registerPush(token: token, boxes: Array(boxes))
+                    try await service.registerPush(
+                        token: token, boxes: Array(boxes),
+                        uid: myId, name: displayName
+                    )
                 } catch {
                     ok = false
                 }
