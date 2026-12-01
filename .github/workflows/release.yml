@@ -146,7 +146,7 @@ jobs:
           # archive on some toolchains; CallKit needs voip and call audio needs
           # audio. The archive is still unsigned here, so patching is safe.
           plutil -replace UIBackgroundModes -json \
-            '["fetch","remote-notification","voip","audio","location"]' "$APP/Info.plist"
+            '["fetch","remote-notification","voip","location"]' "$APP/Info.plist"
 
       - name: Verify archive contents
         working-directory: app
@@ -178,9 +178,6 @@ jobs:
           echo "$MODES" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
             | grep -qx "voip" \
             || { echo "::error::voip background mode missing"; exit 1; }
-          echo "$MODES" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
-            | grep -qx "audio" \
-            || { echo "::error::audio background mode missing"; exit 1; }
 
       - name: Verify signed binary hygiene
         working-directory: app

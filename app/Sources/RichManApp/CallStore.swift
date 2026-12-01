@@ -175,6 +175,12 @@ final class CallStore: ObservableObject {
         audio?.setSpeaker(speaker)
     }
 
+    /// Re-apply the chosen output after CallKit reconfigures the session.
+    func refreshAudioRoute() {
+        guard phase == .active else { return }
+        audio?.setSpeaker(speaker)
+    }
+
     // MARK: inbound
 
     func handleSignal(from peerId: String, signal: CallSignal) {
@@ -281,6 +287,19 @@ final class CallStore: ObservableObject {
             // actor before touching @Published state or the relay.
             engine.onChunk = { [weak self] chunk in
                 Task { @MainActor in self?.sendAudio(chunk) }
+            }
+            engine.onSpeakerChange = { [weak self] on in
+                Task { @MainActor in self?.speaker = on }
+            }
+            engine.onInterruption = { [weak self] began in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if began {
+                        self.error = "通話が一時停止しています"
+                    } else {
+                        self.error = nil
+                    }
+                }
             }
             try engine.start(speaker: speaker)
             audio = engine

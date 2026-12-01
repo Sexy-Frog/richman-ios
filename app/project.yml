@@ -78,7 +78,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
               NSIncludesSubdomains: false
         UILaunchScreen: {}
-        UIBackgroundModes: [fetch, remote-notification, voip, audio, location]
+        UIBackgroundModes: [fetch, remote-notification, voip, location]
         BGTaskSchedulerPermittedIdentifiers:
           - works.kelvins.richman.refresh
         UIApplicationSceneManifest:

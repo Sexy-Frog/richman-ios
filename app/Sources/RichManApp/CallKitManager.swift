@@ -293,6 +293,7 @@ extension CallKitManager: CXProviderDelegate {
             mode: .voiceChat,
             options: [.allowBluetooth]
         )
+        AppServices.shared.calls?.refreshAudioRoute()
     }
 }
 

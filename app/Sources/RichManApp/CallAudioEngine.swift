@@ -3,8 +3,13 @@ import AVFoundation
 import RichManCore
 
 /// Captures microphone audio, resamples to the negotiated voice rate, encodes
-/// 300 ms IMA-ADPCM chunks and plays incoming chunks. Runs while a call is
-/// active; the caller owns start/stop.
+/// 100 ms IMA-ADPCM chunks and plays incoming chunks.
+///
+/// The audio session lives here: it is configured once, kept active for the
+/// whole call, and every route change (speaker, headset, Bluetooth, call
+/// interruption) re-applies the chosen output. `AVAudioEngine` can stop when
+/// the route or sample rate changes, so the engine is restarted automatically
+/// instead of leaving the call silent.
 final class CallAudioEngine {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -17,8 +22,17 @@ final class CallAudioEngine {
     private var muted = false
     private var queuedBuffers = 0
     private var running = false
+    private var playing = false
+    private var prebuffer = 2
 
     var onChunk: ((Data) -> Void)?
+    /// Reports the real output route after a speaker toggle or a route change.
+    var onSpeakerChange: ((Bool) -> Void)?
+    /// Reports that the session was interrupted / restored.
+    var onInterruption: ((Bool) -> Void)?
+
+    private var wantsSpeaker = false
+    private var observers: [NSObjectProtocol] = []
 
     init(rate: Int) {
         self.format = AVAudioFormat(
@@ -27,22 +41,31 @@ final class CallAudioEngine {
             channels: 1,
             interleaved: true
         )!
-        // 100 ms frames keep end-to-end latency close to Signal's while still
-        // fitting comfortably in one encrypted relay envelope.
         self.chunkSamples = max(1, rate * 100 / 1000)
     }
 
+    // MARK: session
+
     func start(speaker: Bool) throws {
+        wantsSpeaker = speaker
+        try configureSession()
+        try startEngine()
+        observeSession()
+        applySpeaker(speaker, retry: true)
+    }
+
+    private func configureSession() throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
             .playAndRecord,
             mode: .voiceChat,
             options: [.allowBluetooth]
         )
-        try session.setPreferredSampleRate(format.sampleRate)
+        try? session.setPreferredSampleRate(format.sampleRate)
         try session.setActive(true)
-        try? session.overrideOutputAudioPort(speaker ? .speaker : .none)
+    }
 
+    private func startEngine() throws {
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.channelCount > 0, inputFormat.sampleRate > 0,
@@ -51,23 +74,32 @@ final class CallAudioEngine {
         }
         self.converter = converter
 
+        input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) {
             [weak self] buffer, _ in
             self?.capture(buffer)
         }
 
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
+        if player.engine == nil {
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: format)
+        }
+        engine.prepare()
         try engine.start()
         player.play()
+        lock.lock()
         running = true
+        lock.unlock()
     }
 
     func stop() {
         lock.lock()
         running = false
+        playing = false
         pending.removeAll()
+        queuedBuffers = 0
         lock.unlock()
+        stopObservers()
         if engine.isRunning {
             engine.inputNode.removeTap(onBus: 0)
             player.stop()
@@ -78,20 +110,140 @@ final class CallAudioEngine {
         )
     }
 
+    // MARK: speaker
+
+    func setSpeaker(_ value: Bool) {
+        wantsSpeaker = value
+        applySpeaker(value, retry: true)
+    }
+
+    private func applySpeaker(_ value: Bool, retry: Bool) {
+        let session = AVAudioSession.sharedInstance()
+        if !session.isActive {
+            try? configureSession()
+        }
+        do {
+            try session.overrideOutputAudioPort(value ? .speaker : .none)
+        } catch {
+            guard retry else { return }
+            // The route may still be settling right after CallKit activates
+            // or a headset is plugged in. Try once more shortly after.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                [weak self] in
+                self?.applySpeaker(value, retry: false)
+            }
+            return
+        }
+        publishRoute()
+    }
+
+    /// True when the current output is the built-in speaker.
+    var isSpeaker: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+            $0.portType == .builtInSpeaker
+        }
+    }
+
+    private func publishRoute() {
+        let speaker = isSpeaker
+        DispatchQueue.main.async { [weak self] in
+            self?.onSpeakerChange?(speaker)
+        }
+    }
+
+    // MARK: observation
+
+    private func observeSession() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.handleRouteChange()
+        })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil, queue: .main
+        ) { [weak self] note in
+            self?.handleInterruption(note)
+        })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.rebuild()
+        })
+    }
+
+    private func stopObservers() {
+        let center = NotificationCenter.default
+        for observer in observers { center.removeObserver(observer) }
+        observers.removeAll()
+    }
+
+    private func handleRouteChange() {
+        // A route or sample-rate change can silently stop the engine. Restart
+        // it and re-apply the output the user picked.
+        if running, !engine.isRunning {
+            rebuild()
+            return
+        }
+        if running { applySpeaker(wantsSpeaker, retry: true) }
+        publishRoute()
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        guard let raw = note.userInfo?[
+            AVAudioSessionInterruptionTypeKey
+        ] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw)
+        else { return }
+        switch type {
+        case .began:
+            lock.lock(); playing = false; lock.unlock()
+            player.pause()
+            DispatchQueue.main.async { [weak self] in
+                self?.onInterruption?(true)
+            }
+        case .ended:
+            let options = (note.userInfo?[
+                AVAudioSessionInterruptionOptionKey
+            ] as? UInt).map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+            guard options.contains(.shouldResume) else { return }
+            rebuild()
+            DispatchQueue.main.async { [weak self] in
+                self?.onInterruption?(false)
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    private func rebuild() {
+        guard running else { return }
+        player.stop()
+        engine.stop()
+        lock.lock(); playing = false; queuedBuffers = 0; lock.unlock()
+        do {
+            try configureSession()
+            try startEngine()
+            applySpeaker(wantsSpeaker, retry: true)
+        } catch {
+            // Keep the observers; the next route change or resume retries.
+        }
+    }
+
+    // MARK: audio
+
     func setMuted(_ value: Bool) {
         lock.lock()
         muted = value
         lock.unlock()
     }
 
-    func setSpeaker(_ value: Bool) {
-        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(
-            value ? .speaker : .none
-        )
-    }
-
-    /// Schedule a decoded chunk. If the backlog is already deep (Tor bursts),
-    /// newer packets are dropped rather than letting latency grow unbounded.
+    /// Schedule a decoded chunk. A small prebuffer absorbs Tor jitter before
+    /// playback starts; a deep backlog drops new frames instead of growing
+    /// latency without bound.
     func enqueue(_ data: Data) {
         let pcm = Adpcm.decode(data)
         guard !pcm.isEmpty else { return }
@@ -111,6 +263,8 @@ final class CallAudioEngine {
         }
         lock.lock()
         queuedBuffers += 1
+        let start = !playing && queuedBuffers >= prebuffer
+        if start { playing = true }
         lock.unlock()
         player.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
@@ -118,12 +272,13 @@ final class CallAudioEngine {
             self.queuedBuffers = max(0, self.queuedBuffers - 1)
             self.lock.unlock()
         }
+        if start { player.play() }
     }
 
     // MARK: capture
 
     private func capture(_ buffer: AVAudioPCMBuffer) {
-        guard let converter else { return }
+        guard let converter, running else { return }
         let ratio = format.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
         guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else {
