@@ -246,7 +246,8 @@ final class AppServices {
         }
         Task { @MainActor in
             var ok = false
-            if let transport = transportFactory?()("aux") {
+            if let factory = transportFactory() {
+                let transport = factory("aux")
                 do {
                     try await RelayClient(transport: transport)
                         .officialReply(id: store.myId, sealed: sealed)
@@ -266,7 +267,8 @@ final class AppServices {
         guard let store, store.identityReady else { return }
         let id = store.myId
         Task { @MainActor in
-            guard let transport = transportFactory?()("aux") else { return }
+            guard let factory = transportFactory() else { return }
+            let transport = factory("aux")
             let queued = (try? await RelayClient(transport: transport)
                 .officialPending(id: id)) ?? false
             if queued {
