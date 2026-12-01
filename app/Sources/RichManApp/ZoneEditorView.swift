@@ -37,6 +37,10 @@ struct ZoneEditorView: View {
     private var accent: Color { Color(hex: 0x1C9E85) }
     private var deep: Color { Color(hex: 0x0E7A66) }
     private var ink: Color { Color(hex: 0x16332D) }
+    /// Chrome drawn on white map cards: fixed so dark mode cannot make it
+    /// white-on-white.
+    private var chromeInk: Color { Color(hex: 0x111315) }
+    private var chromeMuted: Color { Color(hex: 0x6B7280) }
 
     init(zone: SecurityZone?) {
         let base = zone ?? SecurityZone(
@@ -169,7 +173,7 @@ struct ZoneEditorView: View {
     private var attribution: some View {
         Text("© OpenStreetMap · OpenFreeMap")
             .font(.system(size: 8, weight: .medium))
-            .foregroundStyle(RM.onSurfaceVariant)
+            .foregroundStyle(chromeMuted)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.white.opacity(0.82), in: Capsule())
@@ -213,7 +217,7 @@ struct ZoneEditorView: View {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(RM.onSurface)
+                    .foregroundStyle(chromeInk)
                     .frame(width: 40, height: 40)
                     .background(.white, in: Circle())
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
@@ -244,8 +248,13 @@ struct ZoneEditorView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(deep)
-            TextField("住所・駅名・施設名を検索", text: $query)
+            TextField(
+                "", text: $query,
+                prompt: Text("住所・駅名・施設名を検索")
+                    .foregroundColor(chromeMuted)
+            )
                 .font(.subheadline)
+                .foregroundStyle(chromeInk)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -260,7 +269,7 @@ struct ZoneEditorView: View {
                     searchError = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(RM.onSurfaceVariant)
+                        .foregroundStyle(chromeMuted)
                 }
                 .buttonStyle(.plain)
             }
@@ -279,7 +288,7 @@ struct ZoneEditorView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(result.name)
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(RM.onSurface)
+                            .foregroundStyle(chromeInk)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         Text(distanceLabel(result))
