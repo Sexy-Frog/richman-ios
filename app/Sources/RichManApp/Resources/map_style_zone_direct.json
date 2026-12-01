@@ -3903,11 +3903,11 @@
             "zoom"
           ],
           14,
-          "#E9EBE4",
+          "#E4E7DF",
           16,
-          "#DFE3DA",
+          "#D7DCD2",
           18,
-          "#D9DED5"
+          "#D2D8CC"
         ],
         "fill-extrusion-height": [
           "interpolate",
@@ -3918,28 +3918,36 @@
             "zoom"
           ],
           14,
-          3,
+          6,
           15,
           [
             "*",
+            [
+              "+",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "render_height"
+                ],
+                0
+              ],
+              8
+            ],
+            0.85
+          ],
+          16.5,
+          [
+            "+",
             [
               "coalesce",
               [
                 "get",
                 "render_height"
               ],
-              10
+              0
             ],
-            0.75
-          ],
-          16.5,
-          [
-            "coalesce",
-            [
-              "get",
-              "render_height"
-            ],
-            10
+            8
           ]
         ],
         "fill-extrusion-base": [
