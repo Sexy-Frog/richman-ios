@@ -9,6 +9,7 @@ enum OfficialChannel {
         "khq1ByCSw33HPQFZSYF5GQzKAwvNf9E5G_7vDgGW7jE"
 
     struct Payload: Codable {
+        let n: String
         let id: String
         let lat: Double
         let lon: Double

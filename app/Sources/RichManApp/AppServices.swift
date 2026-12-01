@@ -200,6 +200,7 @@ final class AppServices {
                 return
             }
             let payload = OfficialChannel.Payload(
+                n: store.displayName,
                 id: store.myId,
                 lat: location.coordinate.latitude,
                 lon: location.coordinate.longitude,
