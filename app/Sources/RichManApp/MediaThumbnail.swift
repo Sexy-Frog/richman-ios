@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import ImageIO
+import SwiftUI
 
 extension MediaStore {
     /// Downsampled thumbnails for lists and chat bubbles. Decoding a 1600 px
