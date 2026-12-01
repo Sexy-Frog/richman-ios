@@ -150,6 +150,9 @@ struct ZoneEditorView: View {
     private var centerMarker: some View {
         ZStack {
             Circle()
+                .fill(accent.opacity(0.16))
+                .frame(width: 66, height: 66)
+            Circle()
                 .fill(Color.white)
                 .frame(width: 40, height: 40)
                 .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
