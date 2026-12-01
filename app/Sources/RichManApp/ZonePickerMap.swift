@@ -33,7 +33,7 @@ struct ZonePickerMap: UIViewRepresentable {
         map.contentInset = UIEdgeInsets(
             top: topInset, left: 0, bottom: bottomInset, right: 0
         )
-        map.setCenter(center, zoomLevel: 16.0, animated: false)
+        map.setCenter(center, zoomLevel: 17.0, animated: false)
         context.coordinator.lastRecenter = recenter
         context.coordinator.lastStyleURL = styleURL
         context.coordinator.lastRadius = radius

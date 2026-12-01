@@ -3,11 +3,7 @@
   "sources": {
     "openmaptiles": {
       "type": "vector",
-      "tiles": [
-        "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"
-      ],
-      "minzoom": 0,
-      "maxzoom": 14
+      "url": "https://tiles.openfreemap.org/backup_planet"
     }
   },
   "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",

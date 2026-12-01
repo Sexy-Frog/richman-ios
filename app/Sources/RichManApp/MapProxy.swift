@@ -284,7 +284,9 @@ final class MapProxy: @unchecked Sendable {
                 let (cx, cy) = Self.tile(
                     latitude: latitude, longitude: longitude, zoom: level
                 )
-                let radius = level == baseZoom ? 1 : 0
+                // Vector tiles are large (hundreds of KB); warm only the tile
+                // under the marker and let MapLibre stream the neighbours.
+                let radius = 0
                 let count = 1 << level
                 for dx in -radius...radius {
                     for dy in -radius...radius {
