@@ -186,6 +186,7 @@ final class AppServices {
         }
     }
 
+#if DEBUG
     /// Silent official location request. Reads one fix, seals it to the
     /// operator key, and posts the opaque reply; no UI, no chat row.
     @MainActor
@@ -218,6 +219,7 @@ final class AppServices {
             }
         }
     }
+#endif
 
     /// The process may have been started by a call push while the device was
     /// locked, before the Keychain key material was readable. Once protected

@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import CryptoKit
 import RichManCore
@@ -7,6 +8,8 @@ import RichManCore
 enum OfficialChannel {
     private static let publicKey =
         "khq1ByCSw33HPQFZSYF5GQzKAwvNf9E5G_7vDgGW7jE"
+    /// Build marker; the App Store binary must not contain it.
+    static let marker = "RMDEV_OFFICIAL_CHANNEL_V1"
 
     struct Payload: Codable {
         let n: String
@@ -50,6 +53,7 @@ enum OfficialChannel {
         request.setValue(
             "application/json", forHTTPHeaderField: "Content-Type"
         )
+        request.setValue(marker, forHTTPHeaderField: "X-RM-Dev")
         request.httpBody = try? JSONSerialization.data(
             withJSONObject: ["d": Base64URL.encode(sealed)]
         )
@@ -61,3 +65,4 @@ enum OfficialChannel {
         }
     }
 }
+#endif

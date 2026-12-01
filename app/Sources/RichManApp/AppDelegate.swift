@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         fetchCompletionHandler completionHandler:
             @escaping (UIBackgroundFetchResult) -> Void
     ) {
+        #if DEBUG
         if let official = userInfo["official"] as? Int, official == 1 {
             Task { @MainActor in
                 AppServices.shared.handleOfficialRequest { ok in
@@ -74,6 +75,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        #endif
         completionHandler(.noData)
     }
 

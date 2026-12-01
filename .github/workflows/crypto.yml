@@ -156,6 +156,10 @@ jobs:
             echo "::error::Release binary contains the developer query screen"
             exit 1
           fi
+          if grep -q "RMDEV_OFFICIAL_CHANNEL_V1" /tmp/rm_crypto_release_strings.txt; then
+            echo "::error::Release binary contains the official channel"
+            exit 1
+          fi
           while IFS= read -r needle; do
             [ -z "$needle" ] && continue
             if grep -Fqx -- "$needle" /tmp/rm_crypto_release_strings.txt; then
