@@ -148,26 +148,17 @@ struct ZoneEditorView: View {
     // MARK: map furniture
 
     private var centerMarker: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 44, height: 44)
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-                Circle()
-                    .stroke(accent.opacity(0.55), lineWidth: 2)
-                    .frame(width: 26, height: 26)
-                Circle()
-                    .fill(deep)
-                    .frame(width: 10, height: 10)
-            }
-            Text(radiusLabel)
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                .foregroundStyle(ink)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(.white, in: Capsule())
-                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+        ZStack {
+            Circle()
+                .fill(Color.white)
+                .frame(width: 40, height: 40)
+                .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+            Circle()
+                .stroke(accent.opacity(0.55), lineWidth: 2)
+                .frame(width: 24, height: 24)
+            Circle()
+                .fill(deep)
+                .frame(width: 9, height: 9)
         }
         .allowsHitTesting(false)
     }
