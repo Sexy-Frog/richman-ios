@@ -352,7 +352,7 @@ struct ZoneEditorView: View {
                         .foregroundStyle(RM.onSurfaceVariant)
                     Text(radiusLabel)
                         .font(.system(size: 32, weight: .heavy, design: .rounded))
-                        .foregroundStyle(ink)
+                        .foregroundStyle(RM.onSurface)
                         .contentTransition(.numericText())
                 }
                 Spacer()
@@ -367,7 +367,7 @@ struct ZoneEditorView: View {
                             Text(presetLabel(preset))
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundStyle(
-                                    Int(radius) == preset ? .white : ink
+                                    Int(radius) == preset ? .white : RM.onSurface
                                 )
                                 .padding(.horizontal, 9)
                                 .frame(height: 28)

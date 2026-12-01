@@ -10,6 +10,12 @@ on:
       - 'app/**'
       - '.github/workflows/screenshots.yml'
   workflow_dispatch:
+    inputs:
+      appearance:
+        description: "Simulator appearance"
+        type: choice
+        options: [light, dark]
+        default: light
 
 concurrency:
   group: shots-${{ github.ref }}
@@ -56,7 +62,7 @@ jobs:
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl ui "$UDID" appearance ${{ inputs.appearance || 'light' }}
 
       - name: Install and capture screens
         run: |
@@ -133,6 +139,6 @@ jobs:
       - name: Upload screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: ios-screenshots
+          name: ios-screenshots-${{ inputs.appearance || 'light' }}
           path: shots
           if-no-files-found: error
