@@ -118,6 +118,9 @@ struct SettingsView: View {
                 PrivacyTutorialSheet()
             }
             .onAppear {
+                #if DEBUG
+                SecurityZoneStore.seedDebugZoneIfNeeded()
+                #endif
                 zone = SecurityZoneStore.zones
                 if !privacyTutorialSeen {
                     privacyTutorialSeen = true

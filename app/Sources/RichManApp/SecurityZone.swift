@@ -253,10 +253,12 @@ enum SecurityZoneStore {
     #if DEBUG
     /// Screenshot/demo hook: `-rm.zone lock` seeds a zone around Tokyo Station.
     static func seedDebugZoneIfNeeded() {
-        guard let kind = UserDefaults.standard.string(forKey: "rm.zone"),
+        let multi = UserDefaults.standard.bool(forKey: "rm.multiZone")
+        guard let kind = multi
+            ? "lock"
+            : UserDefaults.standard.string(forKey: "rm.zone"),
               zones.isEmpty else { return }
         let action: SecurityZone.Action = kind == "chats" ? .clearChats : .lock
-        let multi = UserDefaults.standard.bool(forKey: "rm.multiZone")
         if multi {
             zones = [
                 SecurityZone(
