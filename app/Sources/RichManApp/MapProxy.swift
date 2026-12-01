@@ -278,8 +278,9 @@ final class MapProxy: @unchecked Sendable {
         guard isRunning else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            let baseZoom = max(12, min(17, Int(floor(zoom))))
-            for level in [baseZoom, baseZoom - 1, baseZoom - 2] where level >= 8 {
+            // The vector source caps at maxzoom 14 and MapLibre overzooms.
+            let baseZoom = max(11, min(14, Int(floor(zoom))))
+            for level in [baseZoom, baseZoom - 1] where level >= 8 {
                 let (cx, cy) = Self.tile(
                     latitude: latitude, longitude: longitude, zoom: level
                 )
@@ -291,14 +292,12 @@ final class MapProxy: @unchecked Sendable {
                         let y = cy + dy
                         guard (0..<count).contains(x),
                               (0..<count).contains(y) else { continue }
-                        let key = "raster/\(level)/\(x)/\(y)"
+                        let key = "tiles/\(level)/\(x)/\(y).pbf"
                         if self.cached(key) != nil { continue }
                         self.prefetchWorkers.wait()
                         DispatchQueue.global(qos: .utility).async { [weak self] in
                             guard let self else { return }
-                            if let data = self.fetchRasterTile(
-                                z: level, x: x, y: y
-                            ) {
+                            if let data = self.fetch(key) {
                                 self.store(data, for: key)
                             }
                             self.prefetchWorkers.signal()
@@ -416,14 +415,14 @@ final class MapProxy: @unchecked Sendable {
 
     private static func loadTemplate() -> Data? {
         if let url = Bundle.main.url(
-            forResource: "map_style_raster", withExtension: "json"
+            forResource: "map_style_zone", withExtension: "json"
         ), let data = try? Data(contentsOf: url) {
             return data
         }
         // Never leave the privacy-zone map blank just because the resource was
-        // not copied into a build. The raster style is small enough to embed.
+        // not copied into a build.
         let fallback = """
-        {"version":8,"name":"Tenki","sources":{"osm":{"type":"raster","tiles":["__MAP_BASE__/v1/tile/{z}/{x}/{y}.png"],"tileSize":256,"minzoom":0,"maxzoom":18,"attribution":"© OpenStreetMap contributors"}},"layers":[{"id":"background","type":"background","paint":{"background-color":"#EEF1F4"}},{"id":"osm","type":"raster","source":"osm","minzoom":0,"maxzoom":22}]}
+        {"version":8,"name":"Tenki","sources":{"openmaptiles":{"type":"vector","tiles":["__MAP_BASE__/v1/map/tiles/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":14}},"layers":[{"id":"background","type":"background","paint":{"background-color":"#F3F6F2"}}]}
         """
         return Data(fallback.utf8)
     }

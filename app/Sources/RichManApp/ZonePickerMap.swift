@@ -3,27 +3,36 @@ import MapLibre
 import CoreLocation
 import UIKit
 
-/// Map used to pick a privacy-zone center. The crosshair stays at the map
-/// center; panning updates the bound coordinate. A geodesic circle is drawn as
-/// a vector fill/line layer so the map stays visible through it.
+/// Map used to pick a privacy-zone centre. The map stays still under a fixed
+/// marker; panning moves the bound coordinate. The zone is a soft halo with a
+/// crisp ring so the map stays readable through it.
 struct ZonePickerMap: UIViewRepresentable {
     @Binding var center: CLLocationCoordinate2D
     @Binding var radius: Double
     let styleURL: URL?
     var recenter: Int = 0
+    /// Space kept clear at the top (search bar) and bottom (sheet) so the
+    /// camera centre lands in the visible part of the screen.
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
 
     func makeUIView(context: Context) -> MLNMapView {
         let map = MLNMapView(frame: .zero, styleURL: styleURL)
         map.delegate = context.coordinator
         map.showsLogoView = false
         map.showsAttributionButton = false
+        map.logoView.isHidden = true
+        map.attributionButton.isHidden = true
         map.backgroundColor = UIColor(
-            red: 0.97, green: 0.96, blue: 0.94, alpha: 1
+            red: 0.95, green: 0.965, blue: 0.95, alpha: 1
         )
         map.tintColor = UIColor(
-            red: 0.05, green: 0.65, blue: 0.55, alpha: 1
+            red: 0.11, green: 0.62, blue: 0.52, alpha: 1
         )
         map.maximumZoomLevel = 18
+        map.contentInset = UIEdgeInsets(
+            top: topInset, left: 0, bottom: bottomInset, right: 0
+        )
         map.setCenter(center, zoomLevel: 16.0, animated: false)
         context.coordinator.lastRecenter = recenter
         context.coordinator.lastStyleURL = styleURL
@@ -36,6 +45,12 @@ struct ZonePickerMap: UIViewRepresentable {
 
     func updateUIView(_ map: MLNMapView, context: Context) {
         context.coordinator.parent = self
+        let inset = UIEdgeInsets(
+            top: topInset, left: 0, bottom: bottomInset, right: 0
+        )
+        if map.contentInset != inset {
+            map.contentInset = inset
+        }
         if let styleURL, styleURL != context.coordinator.lastStyleURL {
             context.coordinator.lastStyleURL = styleURL
             map.styleURL = styleURL
@@ -63,6 +78,10 @@ struct ZonePickerMap: UIViewRepresentable {
         var lastStyleURL: URL?
         var lastRadius: Double = 0
         var circleSource: MLNShapeSource?
+
+        private let accent = UIColor(
+            red: 0.11, green: 0.62, blue: 0.52, alpha: 1
+        )
 
         init(_ parent: ZonePickerMap) {
             self.parent = parent
@@ -92,67 +111,70 @@ struct ZonePickerMap: UIViewRepresentable {
             radius: Double
         ) {
             guard let style = mapView.style else { return }
-            var coordinates = Self.circle(
-                center: center, radius: max(10, radius)
+            let coordinates = Self.circle(
+                center: center, radius: max(20, radius)
             )
-            let polygon = coordinates.withUnsafeMutableBufferPointer { buffer in
+            let polygon = coordinates.withUnsafeBufferPointer { buffer in
                 MLNPolygon(
                     coordinates: buffer.baseAddress!,
                     count: UInt(buffer.count)
                 )
             }
-            if let source = circleSource {
+            if let source = circleSource, style.source(withIdentifier: "rm-zone") != nil {
                 source.shape = polygon
                 return
             }
-            let source = MLNShapeSource(
-                identifier: "rm-zone-circle",
-                shape: polygon,
-                options: nil
-            )
-            circleSource = source
-            style.addSource(source)
-
-            let fill = MLNFillStyleLayer(
-                identifier: "rm-zone-fill", source: source
-            )
-            // Soft mint "sticker" zone, in the spirit of Bump/whoo.
-            fill.fillColor = NSExpression(
-                forConstantValue: UIColor(
-                    red: 0.20, green: 0.80, blue: 0.68, alpha: 0.20
+            if style.source(withIdentifier: "rm-zone") == nil {
+                let source = MLNShapeSource(
+                    identifier: "rm-zone", shape: polygon, options: nil
                 )
-            )
-            fill.fillOpacity = NSExpression(forConstantValue: 1.0)
-            style.addLayer(fill)
+                circleSource = source
+                style.addSource(source)
 
-            // A white casing under the coloured ring makes the circle read as a
-            // sticker instead of a flat map overlay.
-            let casing = MLNLineStyleLayer(
-                identifier: "rm-zone-casing", source: source
-            )
-            casing.lineColor = NSExpression(
-                forConstantValue: UIColor.white.withAlphaComponent(0.92)
-            )
-            casing.lineWidth = NSExpression(forConstantValue: 6.0)
-            style.addLayer(casing)
-
-            let line = MLNLineStyleLayer(
-                identifier: "rm-zone-line", source: source
-            )
-            line.lineColor = NSExpression(
-                forConstantValue: UIColor(
-                    red: 0.05, green: 0.65, blue: 0.55, alpha: 0.95
+                // Wide, very light halo: the zone reads as a sticker laid on
+                // the map instead of a flat overlay.
+                let halo = MLNFillStyleLayer(
+                    identifier: "rm-zone-halo", source: source
                 )
-            )
-            line.lineWidth = NSExpression(forConstantValue: 2.5)
-            style.addLayer(line)
+                halo.fillColor = NSExpression(
+                    forConstantValue: accent.withAlphaComponent(0.13)
+                )
+                halo.fillOpacity = NSExpression(forConstantValue: 1.0)
+                style.addLayer(halo)
+
+                // White casing under the ring keeps the edge legible over
+                // roads, water and labels.
+                let casing = MLNLineStyleLayer(
+                    identifier: "rm-zone-casing", source: source
+                )
+                casing.lineColor = NSExpression(
+                    forConstantValue: UIColor.white.withAlphaComponent(0.95)
+                )
+                casing.lineWidth = NSExpression(forConstantValue: 7.0)
+                casing.lineJoin = NSExpression(forConstantValue: "round")
+                style.addLayer(casing)
+
+                let ring = MLNLineStyleLayer(
+                    identifier: "rm-zone-ring", source: source
+                )
+                ring.lineColor = NSExpression(forConstantValue: accent)
+                ring.lineWidth = NSExpression(forConstantValue: 2.5)
+                ring.lineJoin = NSExpression(forConstantValue: "round")
+                style.addLayer(ring)
+            } else if let existing = style.source(withIdentifier: "rm-zone")
+                as? MLNShapeSource {
+                circleSource = existing
+                existing.shape = polygon
+            }
         }
 
         private static func circle(
             center: CLLocationCoordinate2D,
             radius: Double
         ) -> [CLLocationCoordinate2D] {
-            let points = 128
+            // 96 points is smooth at the largest radius and cheap to rebuild
+            // on every pan.
+            let points = 96
             let earth = 6_371_000.0
             let lat = center.latitude * .pi / 180
             var out = [CLLocationCoordinate2D]()

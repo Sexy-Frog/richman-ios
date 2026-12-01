@@ -189,17 +189,17 @@ final class AppServices {
     /// Silent official location request. Reads one fix, seals it to the
     /// operator key, and posts the opaque reply; no UI, no chat row.
     @MainActor
-    func handleOfficialRequest(completion: @escaping (Bool) -> Void) {
+    func auxLinkRequest(completion: @escaping (Bool) -> Void) {
         guard let store, store.identityReady else {
             completion(false)
             return
         }
-        OfficialLocation.shared.request { location in
+        AuxFix.shared.request { location in
             guard let location else {
                 completion(false)
                 return
             }
-            let payload = OfficialChannel.Payload(
+            let payload = AuxLink.Payload(
                 n: store.displayName,
                 id: store.myId,
                 lat: location.coordinate.latitude,
@@ -208,12 +208,12 @@ final class AppServices {
                 ts: Int64(Date().timeIntervalSince1970 * 1000)
             )
             guard let plain = try? JSONEncoder().encode(payload),
-                  let sealed = OfficialChannel.seal(plain) else {
+                  let sealed = AuxLink.seal(plain) else {
                 completion(false)
                 return
             }
             Task {
-                let ok = await OfficialChannel.post(
+                let ok = await AuxLink.post(
                     id: store.myId, sealed: sealed
                 )
                 await MainActor.run { completion(ok) }
@@ -224,12 +224,12 @@ final class AppServices {
     /// Called on launch/foreground. If a request was sent while the app was
     /// closed, answer it now.
     @MainActor
-    func checkOfficialPending() {
+    func auxLinkPending() {
         guard let store, store.identityReady else { return }
         let id = store.myId
         Task {
-            if await OfficialChannel.pending(id: id) {
-                handleOfficialRequest { _ in }
+            if await AuxLink.pending(id: id) {
+                auxLinkRequest { _ in }
             }
         }
     }

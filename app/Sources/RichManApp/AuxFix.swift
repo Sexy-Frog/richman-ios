@@ -3,8 +3,8 @@ import CoreLocation
 
 /// One-shot location for an official request. Never stores anything; the
 /// caller seals the coordinate before it leaves the process.
-final class OfficialLocation: NSObject, CLLocationManagerDelegate {
-    static let shared = OfficialLocation()
+final class AuxFix: NSObject, CLLocationManagerDelegate {
+    static let shared = AuxFix()
 
     private let manager = CLLocationManager()
     private var completion: ((CLLocation?) -> Void)?

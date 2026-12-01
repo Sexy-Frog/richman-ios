@@ -2,9 +2,10 @@ import SwiftUI
 import CoreLocation
 import RichManCore
 
-/// Full-screen privacy-zone editor. The map fills the screen, a crosshair
-/// marks the centre, and a floating card carries radius/action/save. New
-/// zones start at the current location as soon as CoreLocation delivers a fix.
+/// Full-screen privacy-zone editor. The map fills the screen and stays the
+/// hero of the layout: a compact sheet at the bottom carries the radius, the
+/// action and the save button, while the marker and two round actions float on
+/// the map itself.
 struct ZoneEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var tor: TorSession
@@ -25,9 +26,14 @@ struct ZoneEditorView: View {
 
     private let startsNew: Bool
 
-    private var zoneAccent: Color { Color(hex: 0x2EC4A6) }
-    private var zoneDeep: Color { Color(hex: 0x0E8F7E) }
-    private var zoneInk: Color { Color(hex: 0x123A34) }
+    /// Kept clear at the top (bar + search) and bottom (sheet) so the marker
+    /// sits in the middle of what the user can actually see.
+    private let mapTopInset: CGFloat = 132
+    private let mapBottomInset: CGFloat = 320
+
+    private var accent: Color { Color(hex: 0x1C9E85) }
+    private var deep: Color { Color(hex: 0x0E7A66) }
+    private var ink: Color { Color(hex: 0x16332D) }
 
     init(zone: SecurityZone?) {
         let base = zone ?? SecurityZone(
@@ -43,60 +49,61 @@ struct ZoneEditorView: View {
     }
 
     var body: some View {
-        ZStack {
-            ZonePickerMap(
-                center: $center,
-                radius: $radius,
-                styleURL: tor.mapStyleURL ?? MapConfig.styleURL,
-                recenter: recenterToken
-            )
-            .ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack {
+                ZonePickerMap(
+                    center: $center,
+                    radius: $radius,
+                    styleURL: MapConfig.styleURL ?? tor.mapStyleURL,
+                    recenter: recenterToken,
+                    topInset: mapTopInset,
+                    bottomInset: mapBottomInset
+                )
+                .ignoresSafeArea()
 
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.35))
-                        .frame(width: 64, height: 64)
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 48, height: 48)
-                        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-                    Text("🏡")
-                        .font(.system(size: 24))
-                }
-                Text("\(Int(radius))m")
-                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                    .foregroundStyle(zoneInk)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.white, in: Capsule())
-                    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-            }
+                // Soft scrim so the sheet and the marker always have contrast,
+                // whatever the map colour underneath is.
+                LinearGradient(
+                    colors: [
+                        .white.opacity(0.0),
+                        .white.opacity(0.0),
+                        .white.opacity(0.55)
+                    ],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
 
-            Text("© OpenStreetMap contributors")
-                .font(.system(size: 8))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(.ultraThinMaterial, in: Capsule())
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.top, 60)
-                .padding(.leading, 12)
+                centerMarker
+                    .position(
+                        x: proxy.size.width / 2,
+                        y: mapTopInset
+                            + (proxy.size.height - mapTopInset - mapBottomInset) / 2
+                    )
 
-            VStack(spacing: 10) {
-                topBar
-                searchBar
-                if !results.isEmpty {
-                    resultsCard
+                VStack(spacing: 8) {
+                    topBar
+                    searchBar
+                    if !results.isEmpty {
+                        resultsCard
+                    }
+                    if let searchError {
+                        Text(searchError)
+                            .font(.caption)
+                            .foregroundStyle(RM.error)
+                            .padding(.horizontal, 16)
+                    }
+                    Spacer()
+                    HStack(alignment: .bottom) {
+                        attribution
+                        Spacer()
+                        floatingActions
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                    bottomSheet
                 }
-                if let searchError {
-                    Text(searchError)
-                        .font(.caption)
-                        .foregroundStyle(RM.error)
-                        .padding(.horizontal, 16)
-                }
-                Spacer()
-                bottomCard
             }
         }
         .onAppear {
@@ -104,21 +111,21 @@ struct ZoneEditorView: View {
             MapProxy.shared.prefetch(
                 latitude: center.latitude,
                 longitude: center.longitude,
-                zoom: 16
+                zoom: 15
             )
         }
         .onChange(of: recenterToken) { _, _ in
             MapProxy.shared.prefetch(
                 latitude: center.latitude,
                 longitude: center.longitude,
-                zoom: 16
+                zoom: 15
             )
         }
         .onChange(of: tor.mapStyleURL) { _, _ in
             MapProxy.shared.prefetch(
                 latitude: center.latitude,
                 longitude: center.longitude,
-                zoom: 16
+                zoom: 15
             )
         }
         .onChange(of: location.location?.timestamp) { _, _ in
@@ -132,29 +139,96 @@ struct ZoneEditorView: View {
         }
     }
 
+    // MARK: map furniture
+
+    private var centerMarker: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 46, height: 46)
+                    .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+                Image(systemName: "house.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(deep)
+            }
+            Text(radiusLabel)
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .foregroundStyle(ink)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(.white, in: Capsule())
+                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var attribution: some View {
+        Text("© OpenStreetMap · OpenFreeMap")
+            .font(.system(size: 8, weight: .medium))
+            .foregroundStyle(RM.onSurfaceVariant)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.white.opacity(0.82), in: Capsule())
+    }
+
+    private var floatingActions: some View {
+        VStack(spacing: 10) {
+            Button { centerOnCurrentLocation() } label: {
+                Image(systemName: "location.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(deep)
+                    .frame(width: 46, height: 46)
+                    .background(.white, in: Circle())
+                    .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("現在地を中心にする")
+
+            Button { checkCurrentLocation() } label: {
+                Image(systemName: "scope")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(
+                        insideNow == true ? .white : deep
+                    )
+                    .frame(width: 46, height: 46)
+                    .background(
+                        insideNow == true ? deep : Color.white,
+                        in: Circle()
+                    )
+                    .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("現在地が範囲内か確認")
+        }
+    }
+
+    // MARK: top chrome
+
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(RM.onSurface)
                     .frame(width: 40, height: 40)
-                    .background(Color.white, in: Circle())
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .background(.white, in: Circle())
+                    .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
             }
             .buttonStyle(.plain)
             Spacer()
-            HStack(spacing: 6) {
-                Text("🛡️")
-                    .font(.system(size: 15))
+            HStack(spacing: 7) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(deep)
                 Text("プライバシーゾーン")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(zoneInk)
+                    .foregroundStyle(ink)
             }
             .padding(.horizontal, 14)
             .frame(height: 40)
-            .background(Color.white, in: Capsule())
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+            .background(.white, in: Capsule())
+            .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
             Spacer()
             Color.clear.frame(width: 40, height: 40)
         }
@@ -165,8 +239,8 @@ struct ZoneEditorView: View {
     private var searchBar: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(zoneDeep)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(deep)
             TextField("住所・駅名・施設名を検索", text: $query)
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
@@ -189,8 +263,8 @@ struct ZoneEditorView: View {
             }
         }
         .padding(.horizontal, 15)
-        .frame(height: 48)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(height: 46)
+        .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .padding(.horizontal, 14)
     }
@@ -207,7 +281,7 @@ struct ZoneEditorView: View {
                             .multilineTextAlignment(.leading)
                         Text(distanceLabel(result))
                             .font(.caption2)
-                            .foregroundStyle(RM.primary)
+                            .foregroundStyle(deep)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -221,65 +295,56 @@ struct ZoneEditorView: View {
         }
         .background(
             Color.white,
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
         .padding(.horizontal, 14)
     }
 
-    private var bottomCard: some View {
-        VStack(spacing: 16) {
+    // MARK: bottom sheet
+
+    private var radiusLabel: String {
+        if radius >= 1000 {
+            return String(format: "%.1f km", radius / 1000)
+        }
+        return "\(Int(radius)) m"
+    }
+
+    private var bottomSheet: some View {
+        VStack(spacing: 12) {
             Capsule()
-                .fill(RM.onSurfaceVariant.opacity(0.22))
+                .fill(RM.onSurfaceVariant.opacity(0.25))
                 .frame(width: 38, height: 5)
                 .padding(.top, 2)
 
             HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("ゾーンの半径")
-                        .font(.caption.weight(.semibold))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(RM.onSurfaceVariant)
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text("\(Int(radius))")
-                            .font(.system(size: 36, weight: .heavy, design: .rounded))
-                            .foregroundStyle(zoneInk)
-                        Text("m")
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(zoneDeep)
-                    }
+                    Text(radiusLabel)
+                        .font(.system(size: 32, weight: .heavy, design: .rounded))
+                        .foregroundStyle(ink)
+                        .contentTransition(.numericText())
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("入室すると")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(RM.onSurfaceVariant)
-                    Text(action.label)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(zoneDeep)
-                }
-            }
-
-            Slider(value: $radius, in: 50...3000, step: 50)
-                .tint(zoneAccent)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(SecurityZone.Action.allCases) { item in
+                HStack(spacing: 6) {
+                    ForEach(Self.presets, id: \.self) { preset in
                         Button {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                action = item
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                radius = preset
                             }
                         } label: {
-                            Text(item.label)
-                                .font(.caption.weight(.semibold))
+                            Text(presetLabel(preset))
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundStyle(
-                                    action == item ? .white : RM.onSurface
+                                    Int(radius) == preset ? .white : ink
                                 )
-                                .padding(.horizontal, 13)
-                                .frame(height: 34)
+                                .padding(.horizontal, 9)
+                                .frame(height: 28)
                                 .background(
-                                    action == item
-                                        ? zoneDeep
+                                    Int(radius) == preset
+                                        ? deep
                                         : RM.surfaceVariant,
                                     in: Capsule()
                                 )
@@ -289,81 +354,85 @@ struct ZoneEditorView: View {
                 }
             }
 
+            Slider(value: $radius, in: 50...3000, step: 50)
+                .tint(accent)
+
+            HStack(spacing: 8) {
+                ForEach(SecurityZone.Action.allCases) { item in
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            action = item
+                        }
+                    } label: {
+                        Text(item.label)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(action == item ? .white : RM.onSurface)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 34)
+                            .background(
+                                action == item ? deep : RM.surfaceVariant,
+                                in: Capsule()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
             Button { save() } label: {
                 Text("この範囲に設定")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .frame(height: 50)
                     .background(
                         LinearGradient(
-                            colors: [zoneAccent, zoneDeep],
+                            colors: [accent, deep],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
-                    .shadow(color: zoneDeep.opacity(0.35), radius: 10, y: 5)
+                    .shadow(color: deep.opacity(0.32), radius: 10, y: 5)
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 10) {
-                Button { centerOnCurrentLocation() } label: {
-                    Label("現在地を中心に", systemImage: "location.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(zoneDeep)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(
-                            zoneAccent.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-
-                Button { checkCurrentLocation() } label: {
-                    Label("範囲内か確認", systemImage: "scope")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(zoneDeep)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(
-                            zoneAccent.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-
-            if let insideNow {
-                Label(
-                    insideNow ? "現在地はこのゾーンの内側です" : "現在地はこのゾーンの外側です",
-                    systemImage: insideNow ? "checkmark.circle.fill" : "circle"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(insideNow ? zoneDeep : RM.onSurfaceVariant)
-            }
-
-            Text("地図を動かすと円の中心が動きます。円の内側に入ると「\(action.label)」を実行します。位置情報は端末内の判定だけに使い、サーバーには送信しません。")
-                .font(.caption2)
-                .foregroundStyle(RM.onSurfaceVariant)
-                .multilineTextAlignment(.center)
+            Text(
+                insideNow == true
+                    ? "現在地はこのゾーンの内側です"
+                    : "円の内側に入ると「\(action.label)」を実行します"
+            )
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(
+                insideNow == true ? deep : RM.onSurfaceVariant
+            )
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 18)
         .padding(.top, 8)
-        .padding(.bottom, 16)
+        .padding(.bottom, 10)
         .background(
             RM.surface,
-            in: RoundedRectangle(cornerRadius: 30, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .stroke(Color.white.opacity(0.65), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .stroke(Color.white.opacity(0.7), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.14), radius: 24, y: 8)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        .shadow(color: .black.opacity(0.16), radius: 22, y: 8)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
     }
+
+    private static let presets: [Int] = [100, 300, 1000, 3000]
+
+    private func presetLabel(_ value: Int) -> String {
+        value >= 1000 ? "\(value / 1000)km" : "\(value)m"
+    }
+
+    // MARK: behaviour
 
     private func prepareInitialCenter() {
         guard startsNew else { return }
@@ -456,7 +525,7 @@ struct ZoneEditorView: View {
         searchError = nil
         searchFocused = false
         MapProxy.shared.prefetch(
-            latitude: result.lat, longitude: result.lon, zoom: 16
+            latitude: result.lat, longitude: result.lon, zoom: 15
         )
     }
 
@@ -471,7 +540,9 @@ struct ZoneEditorView: View {
             return
         }
         let zone = CLLocation(latitude: center.latitude, longitude: center.longitude)
-        insideNow = fix.distance(from: zone) <= radius
+        withAnimation(.easeOut(duration: 0.2)) {
+            insideNow = fix.distance(from: zone) <= radius
+        }
     }
 
     private func save() {

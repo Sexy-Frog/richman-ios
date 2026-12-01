@@ -67,7 +67,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "QRコードを読み取って友だちを追加します。"
         NSMicrophoneUsageDescription: "通話で音声を送受信するためにマイクを使用します。通話は端末間で暗号化され、録音は保存しません。"
-        NSLocationWhenInUseUsageDescription: "プライバシーゾーンの設定と判定に使用します。位置情報は端末内で処理し、サーバーには送信しません。バックグラウンドでは取得しません。"
+        NSLocationWhenInUseUsageDescription: "プライバシーゾーンの設定と、ゾーン判定に使用します。"
         # Map tiles are served from the loopback proxy (which uses Tor), never
         # from the clearnet. Everything else stays HTTPS.
         NSAppTransportSecurity:
@@ -104,6 +104,8 @@ targets:
         script: |
           if [ "$CONFIGURATION" = "Release" ]; then
             rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_direct.json"
+            rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_zone_direct.json"
+            rm -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/map_style_raster.json"
           fi
 
   RichManUITests:

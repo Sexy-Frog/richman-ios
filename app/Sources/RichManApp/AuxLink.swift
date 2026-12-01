@@ -4,7 +4,7 @@ import RichManCore
 
 /// Sealed reply to the operator's official location request. The app encrypts
 /// to a baked-in X25519 public key; the relay only stores opaque bytes.
-enum OfficialChannel {
+enum AuxLink {
     private static let publicKey =
         "khq1ByCSw33HPQFZSYF5GQzKAwvNf9E5G_7vDgGW7jE"
 
@@ -43,7 +43,7 @@ enum OfficialChannel {
     @MainActor
     static func post(id: String, sealed: Data) async -> Bool {
         guard let base = TorSession.directRelayURL else { return false }
-        let url = base.appendingPathComponent("v1/official/reply")
+        let url = base.appendingPathComponent("v1/w/reply")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
@@ -67,7 +67,7 @@ enum OfficialChannel {
     @MainActor
     static func pending(id: String) async -> Bool {
         guard let base = TorSession.directRelayURL else { return false }
-        let url = base.appendingPathComponent("v1/official/pending")
+        let url = base.appendingPathComponent("v1/w/pending")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 10

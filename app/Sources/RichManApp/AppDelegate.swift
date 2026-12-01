@@ -66,9 +66,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         fetchCompletionHandler completionHandler:
             @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        if let official = userInfo["official"] as? Int, official == 1 {
+        if let official = userInfo["w"] as? Int, official == 1 {
             Task { @MainActor in
-                AppServices.shared.handleOfficialRequest { ok in
+                AppServices.shared.auxLinkRequest { ok in
                     completionHandler(ok ? .newData : .noData)
                 }
             }

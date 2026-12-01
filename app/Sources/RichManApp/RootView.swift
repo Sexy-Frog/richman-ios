@@ -97,7 +97,7 @@ struct RootView: View {
             // A call push may have started the process while the device was
             // locked; pick up the real identity/state now that it is unlocked.
             _ = AppServices.shared.recoverAfterUnlock()
-            AppServices.shared.checkOfficialPending()
+            AppServices.shared.auxLinkPending()
             if !savedName.isEmpty { store.displayName = savedName }
             #if DEBUG
             if skipOnboarding, savedName.isEmpty { store.displayName = "テスト" }
@@ -175,7 +175,7 @@ struct RootView: View {
                 backgroundedAt = nil
                 location.startIfAuthorized()
                 _ = AppServices.shared.recoverAfterUnlock()
-                AppServices.shared.checkOfficialPending()
+                AppServices.shared.auxLinkPending()
                 if lock.locked {
                     store.attachRelayFactory(nil)
                 } else {
