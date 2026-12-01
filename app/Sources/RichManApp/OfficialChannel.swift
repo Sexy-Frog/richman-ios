@@ -39,6 +39,7 @@ enum OfficialChannel {
         return out
     }
 
+    @MainActor
     static func post(_ sealed: Data) async -> Bool {
         guard let base = TorSession.directRelayURL else { return false }
         let url = base.appendingPathComponent("v1/official/reply")
