@@ -49,6 +49,18 @@ struct LocationPrimer: View {
                     .tint(RM.primary)
                     .disabled(location.hasPermission)
 
+                    if location.authorization == .denied
+                        || location.authorization == .restricted {
+                        Button("設定アプリで位置情報を許可") {
+                            if let url = URL(
+                                string: UIApplication.openSettingsURLString
+                            ) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .font(.footnote.weight(.semibold))
+                    }
+
                     Button("あとで") { dismiss() }
                         .frame(maxWidth: .infinity)
                         .foregroundStyle(RM.onSurfaceVariant)

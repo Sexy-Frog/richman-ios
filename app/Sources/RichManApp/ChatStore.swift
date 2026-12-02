@@ -226,6 +226,13 @@ final class ChatStore: ObservableObject {
 
     var myId: String { crypto.myId }
 
+    /// Non-nil while the relay keeps failing; shown as a banner so a
+    /// message that is not leaving the device is never silent.
+    var connectionWarning: String? {
+        guard let lastSyncError, !lastSyncError.isEmpty else { return nil }
+        return "接続が不安定です。届かない場合は再試行してください。"
+    }
+
     /// Name sent to peers: the onboarding placeholder must never leak as a
     /// real display name (the added friend otherwise shows up as 自分).
     private var wireName: String {

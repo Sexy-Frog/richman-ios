@@ -52,6 +52,22 @@ struct TalksView: View {
                     )
                 } else {
                     List {
+                        if let warning = store.connectionWarning {
+                            Section {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: "wifi.exclamationmark")
+                                        .foregroundStyle(.orange)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(warning)
+                                            .font(.caption)
+                                        Button("再試行") {
+                                            Task { await store.pollOnce() }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                    }
+                                }
+                            }
+                        }
                         if !store.pendingGroupInvites.isEmpty {
                             Section("グループへの招待") {
                                 ForEach(store.pendingGroupInvites) { invite in

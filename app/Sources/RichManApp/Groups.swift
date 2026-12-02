@@ -567,7 +567,7 @@ private struct GroupBubble: View {
         switch message.kind {
         case .text:
             Text(message.body)
-                .font(.system(size: 15))
+                .font(.body)
                 .lineSpacing(2)
                 .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)

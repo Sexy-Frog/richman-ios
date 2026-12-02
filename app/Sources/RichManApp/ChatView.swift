@@ -68,6 +68,21 @@ struct ChatView: View {
                         value: store.isTyping(contact.id)
                     )
                 }
+                .overlay {
+                    if messages.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "lock.shield")
+                                .font(.largeTitle)
+                                .foregroundStyle(RM.primary)
+                            Text("エンドツーエンド暗号化")
+                                .font(.headline)
+                            Text("最初のメッセージを送ってみましょう")
+                                .font(.caption)
+                                .foregroundStyle(RM.onSurfaceVariant)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
                 .onChange(of: messages.count) {
                     if let last = messages.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -751,7 +766,7 @@ private struct MessageBubble: View {
         switch message.kind {
         case .text:
             Text(message.body)
-                .font(.system(size: 15))
+                .font(.body)
                 .lineSpacing(2)
                 .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
