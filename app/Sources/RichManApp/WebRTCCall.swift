@@ -1,0 +1,254 @@
+import Foundation
+import AVFoundation
+import WebRTC
+
+/// WebRTC audio call (Opus/DTLS-SRTP/ICE) with a TURN relay, matching how
+/// Signal carries call media. Signaling (SDP) still travels over the existing
+/// end-to-end encrypted relay messages; no trickle ICE is used, so the SDP
+/// carries its own candidates and no extra message type is needed.
+final class WebRTCCall: NSObject {
+    private let factory: RTCPeerConnectionFactory
+    private var connection: RTCPeerConnection?
+    private var audioTrack: RTCAudioTrack?
+    private var pendingCandidates: [RTCIceCandidate] = []
+    private var remoteSet = false
+
+    var onConnected: (() -> Void)?
+    var onFailed: (() -> Void)?
+
+    /// Public TURN/STUN on the relay host. Media is relayed when a direct path
+    /// is not possible; when it is, the peers connect directly.
+    private static let iceServers: [RTCIceServer] = [
+        RTCIceServer(urlStrings: ["stun:kelvins.works:3478"]),
+        RTCIceServer(
+            urlStrings: [
+                "turn:kelvins.works:3478?transport=udp",
+                "turn:kelvins.works:3478?transport=tcp",
+            ],
+            username: "tenki",
+            credential: "Kq7tR2wZ9pLm4xVn"
+        ),
+    ]
+
+    override init() {
+        RTCInitializeSSL()
+        let encoder = RTCDefaultVideoEncoderFactory()
+        let decoder = RTCDefaultVideoDecoderFactory()
+        factory = RTCPeerConnectionFactory(
+            encoderFactory: encoder, decoderFactory: decoder
+        )
+        super.init()
+        let session = RTCAudioSession.sharedInstance()
+        session.useManualAudio = false
+        let config = RTCAudioSessionConfiguration.webRTC()
+        config.category = AVAudioSession.Category.playAndRecord.rawValue
+        config.mode = AVAudioSession.Mode.voiceChat.rawValue
+        RTCAudioSessionConfiguration.setWebRTC(config)
+    }
+
+    /// CallKit activated the shared audio session.
+    static func audioSessionActivated(_ session: AVAudioSession) {
+        let rtc = RTCAudioSession.sharedInstance()
+        rtc.audioSessionDidActivate(session)
+        rtc.isAudioEnabled = true
+    }
+
+    static func audioSessionDeactivated(_ session: AVAudioSession) {
+        RTCAudioSession.sharedInstance().audioSessionDidDeactivate(session)
+    }
+
+    func prepare() {
+        guard connection == nil else { return }
+        let config = RTCConfiguration()
+        config.iceServers = Self.iceServers
+        config.sdpSemantics = .unifiedPlan
+        config.bundlePolicy = .maxBundle
+        config.rtcpMuxPolicy = .require
+        config.continualGatheringPolicy = .gatherContinually
+        config.iceTransportPolicy = .all
+
+        let constraints = RTCMediaConstraints(
+            mandatoryConstraints: nil, optionalConstraints: nil
+        )
+        let connection = factory.peerConnection(
+            with: config, constraints: constraints, delegate: self
+        )
+        self.connection = connection
+
+        let audioConstraints = RTCMediaConstraints(
+            mandatoryConstraints: [
+                "googEchoCancellation": "true",
+                "googAutoGainControl": "true",
+                "googNoiseSuppression": "true",
+                "googHighpassFilter": "true",
+            ],
+            optionalConstraints: nil
+        )
+        let source = factory.audioSource(with: audioConstraints)
+        let track = factory.audioTrack(with: source, trackId: "tenki-audio")
+        audioTrack = track
+        connection?.add(track, streamIds: ["tenki"])
+    }
+
+    /// Builds an offer with its candidates already gathered (vanilla ICE).
+    func makeOffer(completion: @escaping (String?) -> Void) {
+        prepare()
+        guard let connection else { completion(nil); return }
+        let constraints = RTCMediaConstraints(
+            mandatoryConstraints: ["OfferToReceiveAudio": "true"],
+            optionalConstraints: nil
+        )
+        connection.offer(for: constraints) { sdp, _ in
+            guard let sdp else { completion(nil); return }
+            connection.setLocalDescription(sdp) { _ in
+                self.waitForGathering(connection) {
+                    completion(connection.localDescription?.sdp)
+                }
+            }
+        }
+    }
+
+    func makeAnswer(
+        offerSdp: String, completion: @escaping (String?) -> Void
+    ) {
+        prepare()
+        guard let connection else { completion(nil); return }
+        let remote = RTCSessionDescription(type: .offer, sdp: offerSdp)
+        connection.setRemoteDescription(remote) { error in
+            guard error == nil else { completion(nil); return }
+            self.remoteSet = true
+            self.flushCandidates()
+            let constraints = RTCMediaConstraints(
+                mandatoryConstraints: nil, optionalConstraints: nil
+            )
+            connection.answer(for: constraints) { sdp, _ in
+                guard let sdp else { completion(nil); return }
+                connection.setLocalDescription(sdp) { _ in
+                    self.waitForGathering(connection) {
+                        completion(connection.localDescription?.sdp)
+                    }
+                }
+            }
+        }
+    }
+
+    func setAnswer(_ sdp: String, completion: @escaping (Bool) -> Void) {
+        guard let connection else { completion(false); return }
+        let remote = RTCSessionDescription(type: .answer, sdp: sdp)
+        connection.setRemoteDescription(remote) { error in
+            guard error == nil else { completion(false); return }
+            self.remoteSet = true
+            self.flushCandidates()
+            completion(true)
+        }
+    }
+
+    func setMuted(_ muted: Bool) {
+        audioTrack?.isEnabled = !muted
+    }
+
+    func setSpeaker(_ on: Bool) {
+        let session = RTCAudioSession.sharedInstance()
+        session.lockForConfiguration()
+        try? session.overrideOutputAudioPort(on ? .speaker : .none)
+        session.unlockForConfiguration()
+    }
+
+    func close() {
+        audioTrack?.isEnabled = false
+        connection?.close()
+        connection = nil
+        audioTrack = nil
+        RTCAudioSession.sharedInstance().isAudioEnabled = false
+    }
+
+    // MARK: helpers
+
+    private func waitForGathering(
+        _ connection: RTCPeerConnection, completion: @escaping () -> Void
+    ) {
+        if connection.iceGatheringState == .complete {
+            completion()
+            return
+        }
+        // TURN candidates normally arrive within a second; cap the wait so a
+        // blocked TURN port cannot stall the call setup.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            completion()
+        }
+    }
+
+    private func flushCandidates() {
+        guard remoteSet, let connection else { return }
+        for candidate in pendingCandidates {
+            connection.add(candidate)
+        }
+        pendingCandidates.removeAll()
+    }
+}
+
+extension WebRTCCall: RTCPeerConnectionDelegate {
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didChange newState: RTCIceConnectionState
+    ) {
+        switch newState {
+        case .connected, .completed:
+            onConnected?()
+        case .failed:
+            onFailed?()
+        default:
+            break
+        }
+    }
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didChange newState: RTCIceGatheringState
+    ) {}
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didChange newState: RTCPeerConnectionState
+    ) {
+        if newState == .connected { onConnected?() }
+        if newState == .failed { onFailed?() }
+    }
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didGenerate candidate: RTCIceCandidate
+    ) {
+        if remoteSet {
+            peerConnection.add(candidate)
+        } else {
+            pendingCandidates.append(candidate)
+        }
+    }
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didAdd stream: RTCMediaStream
+    ) {}
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream
+    ) {}
+
+    func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didChange newState: RTCSignalingState
+    ) {}
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didRemove candidates: [RTCIceCandidate]
+    ) {}
+
+    func peerConnection(
+        _ peerConnection: RTCPeerConnection,
+        didOpen dataChannel: RTCDataChannel
+    ) {}
+}

@@ -11,6 +11,9 @@ options:
   createIntermediateGroups: true
 
 packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: "96.0.0"
   RichManCore:
     path: ..
   MapLibre:
@@ -54,6 +57,8 @@ targets:
         product: RichManCore
       - package: MapLibre
         product: MapLibre
+      - package: WebRTC
+        product: WebRTC
     info:
       path: Info.plist
       properties:

@@ -293,7 +293,14 @@ extension CallKitManager: CXProviderDelegate {
             mode: .voiceChat,
             options: [.allowBluetooth]
         )
+        WebRTCCall.audioSessionActivated(audioSession)
         AppServices.shared.calls?.refreshAudioRoute()
+    }
+
+    func provider(
+        _ provider: CXProvider, didDeactivate audioSession: AVAudioSession
+    ) {
+        WebRTCCall.audioSessionDeactivated(audioSession)
     }
 }
 

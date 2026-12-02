@@ -346,12 +346,15 @@ public struct CallSignal: Codable, Equatable {
     public var n: String?          // display name (offer)
     public var sr: Int?            // negotiated sample rate (offer/answer)
     public var codec: String?      // "opus" when both sides support it
+    public var rtc: Int?           // 1 = WebRTC media
+    public var sdp: String?        // offer/answer with gathered candidates
     public var why: String?        // end reason (end)
 
     public init(t: String, id: String, n: String? = nil, sr: Int? = nil,
-                codec: String? = nil, why: String? = nil) {
+                codec: String? = nil, rtc: Int? = nil, sdp: String? = nil,
+                why: String? = nil) {
         self.t = t; self.id = id; self.n = n; self.sr = sr
-        self.codec = codec; self.why = why
+        self.codec = codec; self.rtc = rtc; self.sdp = sdp; self.why = why
     }
 }
 

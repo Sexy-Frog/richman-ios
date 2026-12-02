@@ -9,6 +9,9 @@ options:
   createIntermediateGroups: true
 
 packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: "96.0.0"
   RichManCore:
     path: ..
   RichManCrypto:
@@ -55,6 +58,8 @@ targets:
         product: RichManCore
       - package: MapLibre
         product: MapLibre
+      - package: WebRTC
+        product: WebRTC
       - package: RichManCrypto
         product: RichManCrypto
       - package: TorSupport

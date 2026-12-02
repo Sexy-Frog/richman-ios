@@ -32,6 +32,10 @@ final class CallStore: ObservableObject {
     private var seq: Int64 = 0
     private var negotiatedRate = 16_000
     private var negotiatedCodec: CallCodec = .adpcm
+    private var rtcCall: WebRTCCall?
+    private var usingRTC = false
+    private var rtcFallback: Task<Void, Never>?
+    private var pendingAnswerSdp: String?
     /// Cap on audio packets waiting for Tor. Dropping frames keeps latency
     /// bounded instead of letting the call fall seconds behind.
     private var audioInFlight = 0
@@ -105,9 +109,7 @@ final class CallStore: ObservableObject {
             self.usesSystemUI = false
             self.negotiatedRate = 24_000
             self.negotiatedCodec = .opus
-            self.send(CallSignal(t: MessageType.callOffer.rawValue,
-                                 id: self.callId, sr: 24_000,
-                                 codec: CallCodec.opus.rawValue))
+            self.beginRTCOrRelayOffer()
             self.onFastPolling?(true, self.peerId)
             CallRinger.shared.startOutgoing()
             self.armTimeout("応答がありません")
@@ -128,10 +130,22 @@ final class CallStore: ObservableObject {
             // If CallKit was ringing (system UI), the in-app answer takes over.
             CallKitManager.shared.answerFromApp()
         }
-        send(CallSignal(t: MessageType.callAnswer.rawValue,
-                        id: callId, sr: negotiatedRate,
-                        codec: negotiatedCodec == .opus
-                            ? CallCodec.opus.rawValue : nil))
+        var answer = CallSignal(
+            t: MessageType.callAnswer.rawValue, id: callId,
+            sr: negotiatedRate,
+            codec: negotiatedCodec == .opus ? CallCodec.opus.rawValue : nil
+        )
+        if let rtc = rtcCall {
+            if let sdp = pendingAnswerSdp, !sdp.isEmpty {
+                answer.rtc = 1
+                answer.sdp = sdp
+                pendingAnswerSdp = nil
+            } else {
+                rtc.close()
+                rtcCall = nil
+            }
+        }
+        send(answer)
         activate()
     }
 
@@ -176,7 +190,7 @@ final class CallStore: ObservableObject {
     func setMutedFromSystem(_ value: Bool) {
         guard phase == .active else { return }
         muted = value
-        audio?.setMuted(value)
+        if usingRTC { rtcCall?.setMuted(value) } else { audio?.setMuted(value) }
     }
 
     func setUsesSystemUI(_ value: Bool) {
@@ -186,18 +200,19 @@ final class CallStore: ObservableObject {
     func toggleMute() {
         guard phase == .active else { return }
         muted.toggle()
-        audio?.setMuted(muted)
+        if usingRTC { rtcCall?.setMuted(muted) } else { audio?.setMuted(muted) }
     }
 
     func toggleSpeaker() {
         guard phase == .active else { return }
         speaker.toggle()
-        audio?.setSpeaker(speaker)
+        if usingRTC { rtcCall?.setSpeaker(speaker) } else { audio?.setSpeaker(speaker) }
     }
 
     /// Re-apply the chosen output after CallKit reconfigures the session.
     func refreshAudioRoute() {
         guard phase == .active else { return }
+        if usingRTC { rtcCall?.setSpeaker(speaker); return }
         audio?.setSpeaker(speaker)
     }
 
@@ -224,6 +239,23 @@ final class CallStore: ObservableObject {
                 negotiatedCodec = .adpcm
                 negotiatedRate = min(16_000, signal.sr ?? 8_000)
             }
+            if signal.rtc == 1, rtcAllowed, let sdp = signal.sdp,
+               !sdp.isEmpty {
+                let rtc = WebRTCCall()
+                rtc.onConnected = { [weak self] in
+                    Task { @MainActor in self?.rtcConnected() }
+                }
+                rtc.onFailed = { [weak self] in
+                    Task { @MainActor in self?.rtcFailed() }
+                }
+                rtcCall = rtc
+                rtc.makeAnswer(offerSdp: sdp) { [weak self] answer in
+                    Task { @MainActor in self?.pendingAnswerSdp = answer }
+                }
+            } else {
+                rtcCall?.close()
+                rtcCall = nil
+            }
             error = nil
             phase = .incoming
             // The VoIP push already put the native call screen on the lock
@@ -244,6 +276,19 @@ final class CallStore: ObservableObject {
             } else {
                 negotiatedCodec = .adpcm
                 negotiatedRate = min(16_000, signal.sr ?? 8_000)
+            }
+            if signal.rtc == 1, let rtc = rtcCall,
+               let sdp = signal.sdp, !sdp.isEmpty {
+                rtc.setAnswer(sdp) { ok in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        if ok {
+                            self.usingRTC = true
+                        } else {
+                            self.fallbackToRelay()
+                        }
+                    }
+                }
             }
             activate()
 
@@ -366,8 +411,79 @@ final class CallStore: ObservableObject {
                 self.finish(error: "マイクの権限がありません")
                 return
             }
-            self.startAudio(attempt: 0)
+            if self.rtcCall != nil {
+                self.scheduleRTCFallback()
+            } else {
+                self.startAudio(attempt: 0)
+            }
         }
+    }
+
+    private var rtcAllowed: Bool {
+        !(UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
+    }
+
+    private func beginRTCOrRelayOffer() {
+        guard rtcAllowed else {
+            send(CallSignal(
+                t: MessageType.callOffer.rawValue, id: callId, sr: 24_000,
+                codec: CallCodec.opus.rawValue
+            ))
+            return
+        }
+        let rtc = WebRTCCall()
+        rtc.onConnected = { [weak self] in
+            Task { @MainActor in self?.rtcConnected() }
+        }
+        rtc.onFailed = { [weak self] in
+            Task { @MainActor in self?.rtcFailed() }
+        }
+        rtcCall = rtc
+        let id = callId
+        rtc.makeOffer { [weak self] sdp in
+            Task { @MainActor in
+                guard let self, self.callId == id,
+                      self.phase == .calling else { return }
+                self.send(CallSignal(
+                    t: MessageType.callOffer.rawValue, id: id, sr: 24_000,
+                    codec: CallCodec.opus.rawValue,
+                    rtc: sdp == nil ? nil : 1, sdp: sdp
+                ))
+            }
+        }
+    }
+
+    private func scheduleRTCFallback() {
+        rtcFallback?.cancel()
+        rtcFallback = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 7_000_000_000)
+            guard let self, !Task.isCancelled, !self.usingRTC else { return }
+            self.fallbackToRelay()
+        }
+    }
+
+    private func rtcConnected() {
+        guard phase == .active else { return }
+        usingRTC = true
+        rtcFallback?.cancel()
+        rtcFallback = nil
+        connectionNote = nil
+        audio?.stop()
+        audio = nil
+    }
+
+    private func rtcFailed() {
+        guard phase == .active else { return }
+        fallbackToRelay()
+    }
+
+    private func fallbackToRelay() {
+        rtcFallback?.cancel()
+        rtcFallback = nil
+        rtcCall?.close()
+        rtcCall = nil
+        usingRTC = false
+        startAudio(attempt: 0)
     }
 
     /// Start capture/playback. When the call was answered from the system UI
@@ -414,7 +530,7 @@ final class CallStore: ObservableObject {
     }
 
     private func sendAudio(_ data: Data) {
-        guard phase == .active, !callId.isEmpty else { return }
+        guard phase == .active, !usingRTC, !callId.isEmpty else { return }
         // Three 100 ms packets in flight (~300 ms) is the ceiling; beyond that,
         // stale frames would only add delay.
         guard audioInFlight < 4, let send = sendPayload else { return }
@@ -450,6 +566,12 @@ final class CallStore: ObservableObject {
         timer = nil
         CallRinger.shared.stop()
         stopConnectionWatch()
+        rtcFallback?.cancel()
+        rtcFallback = nil
+        rtcCall?.close()
+        rtcCall = nil
+        usingRTC = false
+        pendingAnswerSdp = nil
         audio?.stop()
         audio = nil
         audioInFlight = 0
@@ -510,7 +632,7 @@ final class CallStore: ObservableObject {
     }
 
     private func checkConnection() {
-        guard phase == .active else { return }
+        guard phase == .active, !usingRTC else { return }
         let idle = Date().timeIntervalSince(lastAudioAt ?? Date())
         if idle > 12 {
             connectionNote = "音声が届いていません。通信環境を確認してください"
