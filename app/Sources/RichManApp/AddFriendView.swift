@@ -1,22 +1,26 @@
 import SwiftUI
 import UIKit
+import Photos
+import PhotosUI
 import VisionKit
 import RichManCore
 
-/// Friend-add, ported from the Android screen: a large personal QR/link,
-/// copy/share/scan actions, refresh, and a paste field that accepts the invite
-/// link, a bare code, or the legacy raw JSON.
+/// Friend-add: a story-style invite card that can be saved or shared as an
+/// image, plus scanning with the camera or from a photo. There is no invite
+/// link; the QR itself carries the one-time token and seal key.
 struct AddFriendView: View {
     @EnvironmentObject private var store: ChatStore
     @EnvironmentObject private var tor: TorSession
     @Environment(\.dismiss) private var dismiss
 
     @State private var myInvite = ""
-    @State private var shareURL: URL?
     @State private var qr: UIImage?
+    @State private var cardImage: UIImage?
+    @State private var shareFile: URL?
     @State private var expiresAt: Date?
     @State private var scanned = ""
     @State private var showScanner = false
+    @State private var pickedItem: PhotosPickerItem?
     @State private var busy = false
     @State private var generating = true
     @State private var info: String?
@@ -30,10 +34,10 @@ struct AddFriendView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    inviteCard
+                    cardPreview
+                    expiry
                     actions
                     refreshButton
-                    disclaimer
                     if let info {
                         Text(info)
                             .font(.caption)
@@ -46,8 +50,10 @@ struct AddFriendView: View {
                             .foregroundStyle(RM.error)
                             .multilineTextAlignment(.center)
                     }
-                    Divider()
-                    codeInput
+                    Text("QRコードを読み取るか、保存した画像から追加できます。信頼できる相手にだけ共有してください。")
+                        .font(.caption2)
+                        .foregroundStyle(RM.onSurfaceVariant)
+                        .multilineTextAlignment(.center)
                 }
                 .padding(20)
             }
@@ -63,11 +69,13 @@ struct AddFriendView: View {
                 if myInvite.isEmpty { await makeInvite() }
             }
             .onChange(of: tor.phase) { _, phase in
-                // Tor may finish bootstrapping after the initial wait; mint the
-                // compact relay invite then so the QR appears automatically.
                 if phase == .ready, qr == nil, !generating {
                     Task { await makeInvite(regenerate: true) }
                 }
+            }
+            .onChange(of: pickedItem) { _, item in
+                guard let item else { return }
+                Task { await importImage(item) }
             }
             .sheet(isPresented: $showScanner) {
                 ZStack(alignment: .topTrailing) {
@@ -88,67 +96,81 @@ struct AddFriendView: View {
         }
     }
 
-    // MARK: invite card
+    // MARK: card
 
-    private var inviteCard: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.white)
-                if let qr {
-                    Image(uiImage: qr)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(12)
-                } else if generating {
-                    VStack(spacing: 10) {
-                        ProgressView().tint(.black)
-                        Text(tor.phase == .starting ? "Tor接続中…" : "招待を作成中…")
-                            .font(.caption2)
-                            .foregroundStyle(.black.opacity(0.5))
-                    }
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "qrcode")
-                            .font(.largeTitle)
-                            .foregroundStyle(.black.opacity(0.35))
-                        Text("QRを生成できません")
-                            .font(.caption2)
-                            .foregroundStyle(.black.opacity(0.6))
-                    }
+    private var cardPreview: some View {
+        Group {
+            if let cardImage {
+                Image(uiImage: cardImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 270, height: 480)
+                    .clipShape(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    )
+                    .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+            } else if generating {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text(tor.phase == .starting ? "Tor接続中…" : "招待を作成中…")
+                        .font(.caption2)
+                        .foregroundStyle(RM.onSurfaceVariant)
                 }
+                .frame(width: 270, height: 480)
+                .background(
+                    RM.surface,
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+                )
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "qrcode")
+                        .font(.largeTitle)
+                        .foregroundStyle(RM.onSurfaceVariant)
+                    Text("QRを生成できません")
+                        .font(.caption2)
+                        .foregroundStyle(RM.onSurfaceVariant)
+                }
+                .frame(width: 270, height: 480)
+                .background(
+                    RM.surface,
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+                )
             }
-            .frame(width: 240, height: 240)
+        }
+    }
 
-            Text(store.displayName)
-                .font(.headline)
-
+    private var expiry: some View {
+        Group {
             if let expiresAt {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let remaining = max(0, expiresAt.timeIntervalSince(context.date))
                     Text(remaining > 0 ? mmss(remaining) : "期限切れ")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(remaining > 0 ? RM.onSurfaceVariant : RM.error)
+                        .foregroundStyle(
+                            remaining > 0 ? RM.onSurfaceVariant : RM.error
+                        )
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(20)
-        .background(RM.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     // MARK: actions
 
     private var actions: some View {
-        HStack(spacing: 22) {
-            Button { copyLink() } label: {
-                actionLabel("コピー", "doc.on.doc")
+        HStack(spacing: 14) {
+            Button { saveCard() } label: {
+                actionLabel("保存", "square.and.arrow.down")
             }
             .buttonStyle(.plain)
 
-            if let shareText {
-                ShareLink(item: shareText) {
+            if let shareFile {
+                ShareLink(
+                    item: shareFile,
+                    preview: SharePreview(
+                        "Tenki の招待",
+                        image: cardImage.map { Image(uiImage: $0) } ?? Image(systemName: "qrcode")
+                    )
+                ) {
                     actionLabel("共有", "square.and.arrow.up")
                 }
                 .buttonStyle(.plain)
@@ -158,7 +180,12 @@ struct AddFriendView: View {
             }
 
             Button { startScan() } label: {
-                actionLabel("スキャン", "qrcode.viewfinder")
+                actionLabel("カメラ", "qrcode.viewfinder")
+            }
+            .buttonStyle(.plain)
+
+            PhotosPicker(selection: $pickedItem, matching: .images) {
+                actionLabel("画像から", "photo.on.rectangle")
             }
             .buttonStyle(.plain)
         }
@@ -179,54 +206,6 @@ struct AddFriendView: View {
         .opacity(busy || generating ? 0.45 : 1)
     }
 
-    private var disclaimer: some View {
-        Text("信頼できる相手にだけ共有してください。")
-            .font(.caption2)
-            .foregroundStyle(RM.onSurfaceVariant)
-            .multilineTextAlignment(.center)
-    }
-
-    // MARK: paste field
-
-    private var codeInput: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("招待リンクを貼り付け")
-                .font(.subheadline.weight(.semibold))
-
-            HStack(spacing: 10) {
-                TextField("招待リンクまたはコード", text: $scanned, axis: .vertical)
-                    .lineLimit(1...3)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(RM.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12).stroke(RM.outline, lineWidth: 1)
-                    )
-
-                Button {
-                    Task { await add() }
-                } label: {
-                    Image(systemName: "arrow.right")
-                        .font(.headline)
-                        .foregroundStyle(RM.onPrimary)
-                        .frame(width: 48, height: 48)
-                        .background(RM.primary, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy || scanned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(
-                    busy || scanned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? 0.45 : 1
-                )
-            }
-
-            Text("リンクを貼り付けて追加できます。")
-                .font(.caption2)
-                .foregroundStyle(RM.onSurfaceVariant)
-        }
-    }
-
     private func actionLabel(_ title: String, _ icon: String) -> some View {
         VStack(spacing: 6) {
             Image(systemName: icon)
@@ -238,18 +217,14 @@ struct AddFriendView: View {
         .foregroundStyle(RM.primary)
     }
 
-    private var shareText: String? {
-        if let shareURL { return shareURL.absoluteString }
-        return myInvite.isEmpty ? nil : myInvite
-    }
-
-    // MARK: actions
+    // MARK: invite
 
     private func makeInvite(regenerate: Bool = false) async {
         if regenerate {
             myInvite = ""
-            shareURL = nil
             qr = nil
+            cardImage = nil
+            shareFile = nil
         }
         error = nil
         info = nil
@@ -261,13 +236,8 @@ struct AddFriendView: View {
         }
 
         var raw: String?
-        // Pre-minted at Tor-ready time, so the QR appears immediately. It is
-        // single-use; later opens mint on demand (the circuit is already warm).
         raw = store.takeWarmInvite(using: tor.readyTransport)
 
-        // The relay invite is compact enough for a QR; the local fallback
-        // bundle is far too large for one. Tor usually needs a moment after
-        // launch, so keep retrying for a minute before falling back.
         if raw == nil {
             for attempt in 0..<30 {
                 if let transport = tor.readyTransport,
@@ -294,26 +264,67 @@ struct AddFriendView: View {
         }
 
         myInvite = raw
-        let url = InviteLink.url(for: raw)
-        shareURL = url
-        qr = QRCode.image(from: url?.absoluteString ?? raw)
-        if qr == nil {
-            error = "QRを表示できませんでした。「QRを更新」を押してください。リンクの共有はできます。"
+        guard let payload = InviteLink.compactPayload(for: raw),
+              let image = QRCode.image(from: payload, size: 720) else {
+            error = "QRを表示できませんでした。「QRを更新」を押してください。"
+            return
         }
+        qr = image
         expiresAt = Date().addingTimeInterval(15 * 60)
+        renderCard(qr: image)
     }
 
-    private func copyLink() {
-        guard let shareText else { return }
-        UIPasteboard.general.string = shareText
-        info = "コピーしました。"
+    private func renderCard(qr: UIImage) {
+        guard let card = InviteCardRenderer.render(
+            name: store.displayName, qr: qr
+        ), let png = card.pngData() else { return }
+        cardImage = card
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tenki-invite.png")
+        try? png.write(to: url, options: .atomic)
+        shareFile = url
+    }
+
+    private func saveCard() {
+        guard let cardImage else { return }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    error = "写真への保存が許可されていません。"
+                }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: cardImage)
+            } completionHandler: { ok, _ in
+                DispatchQueue.main.async {
+                    if ok { info = "画像を保存しました。" }
+                    else { error = "画像を保存できませんでした。" }
+                }
+            }
+        }
+    }
+
+    private func importImage(_ item: PhotosPickerItem) async {
+        defer { pickedItem = nil }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data) else {
+            error = "画像を読み込めませんでした。"
+            return
+        }
+        guard let code = await QRCodeReader.decode(image) else {
+            error = "画像からQRコードを読み取れませんでした。"
+            return
+        }
+        scanned = code
+        await add()
     }
 
     private func startScan() {
         if DataScannerViewController.isSupported {
             showScanner = true
         } else {
-            error = "この端末ではQRスキャンを利用できません。リンクを貼り付けてください。"
+            error = "この端末ではカメラのQR読み取りを利用できません。画像から読み取ってください。"
         }
     }
 
@@ -321,7 +332,7 @@ struct AddFriendView: View {
         error = nil
         info = nil
         guard let raw = InviteLink.normalize(scanned) else {
-            error = "招待リンクを読み取れませんでした。"
+            error = "QRコードを読み取れませんでした。"
             return
         }
         busy = true
@@ -351,6 +362,7 @@ struct AddFriendView: View {
             )
             info = "追加しました。"
             scanned = ""
+            dismiss()
         } catch let e as InviteError {
             error = message(for: e)
         } catch {

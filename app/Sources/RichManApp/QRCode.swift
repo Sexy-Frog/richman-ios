@@ -58,7 +58,7 @@ enum QRCode {
             UIColor(red: 0x3A / 255, green: 0x76 / 255, blue: 0xF0 / 255, alpha: 1).setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: mark * 0.24).fill()
 
-            let text = "R" as NSString
+            let text = "T" as NSString
             let font = UIFont.systemFont(ofSize: mark * 0.58, weight: .heavy)
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font,

@@ -2752,9 +2752,16 @@ final class ChatStore: ObservableObject {
     /// contact from the QR alone.
     @discardableResult
     func addFriend(inviteText: String, using transport: RelayTransport? = nil) async throws -> Contact {
-        let qr = try QRInvite.parse(inviteText)
-        try qr.checkNotSelf(localId: crypto.myId)
-        if let existing = contact(qr.id) { return existing }
+        var qr = try QRInvite.parse(inviteText)
+        // A compact link carries only t and k; the sealed bundle supplies the
+        // identity, name and routing fields and is authenticated by the key.
+        let compact = qr.id.isEmpty
+        if !compact {
+            try qr.checkNotSelf(localId: crypto.myId)
+            if let existing = contact(qr.id) { return existing }
+        } else if transport == nil {
+            throw InviteError.malformed
+        }
 
         var name = qr.n
         if let transport {
@@ -2769,7 +2776,16 @@ final class ChatStore: ObservableObject {
             }
             let bundle = try crypto.openSealedInvite(sealed, key: key)
             let material = try PrekeyBundle.decode(bundle)
-            try material.validate(against: qr)
+            if compact {
+                qr.id = material.id
+                qr.n = material.n
+                qr.tag = material.tag
+                qr.box = material.box
+                try qr.checkNotSelf(localId: crypto.myId)
+                if let existing = contact(qr.id) { return existing }
+            } else {
+                try material.validate(against: qr)
+            }
             try crypto.startSession(peerId: material.id, bundle: bundle)
             if !material.n.isEmpty { name = material.n }
         }

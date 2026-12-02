@@ -36,6 +36,23 @@ public struct QRInvite: Codable, Equatable {
     public init(id: String, n: String, tag: String, box: String, k: String, t: String, v: Int = 1) {
         self.v = v; self.id = id; self.n = n; self.tag = tag; self.box = box; self.k = k; self.t = t
     }
+
+    /// Compact links carry only the relay token and the seal key; the sealed
+    /// bundle supplies the identity, name and routing fields after decryption.
+    private enum CodingKeys: String, CodingKey {
+        case v, id, n, tag, box, k, t
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        v = (try? values.decode(Int.self, forKey: .v)) ?? 1
+        id = (try? values.decode(String.self, forKey: .id)) ?? ""
+        n = (try? values.decode(String.self, forKey: .n)) ?? ""
+        tag = (try? values.decode(String.self, forKey: .tag)) ?? ""
+        box = (try? values.decode(String.self, forKey: .box)) ?? ""
+        k = try values.decode(String.self, forKey: .k)
+        t = try values.decode(String.self, forKey: .t)
+    }
 }
 
 /// The opaque object the relay stores for an invite token. `e` =
