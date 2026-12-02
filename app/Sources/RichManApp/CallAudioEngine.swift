@@ -22,6 +22,8 @@ final class CallAudioEngine {
     private let chunkSamples: Int
     private let codec: CallCodec
     private let opus: OpusCodec?
+    private var batchFrames = 1
+    private var batch: [Data] = []
     private var converter: AVAudioConverter?
 
     private let lock = NSLock()
@@ -30,7 +32,7 @@ final class CallAudioEngine {
     private var queuedBuffers = 0
     private var running = false
     private var playing = false
-    private var prebuffer = 2
+    private var prebuffer = 4
     private var lastPcm: [Int16] = []
 
     var onChunk: ((Data) -> Void)?
@@ -53,7 +55,10 @@ final class CallAudioEngine {
         if codec == .opus, let opus = OpusCodec(sampleRate: rate) {
             self.codec = .opus
             self.opus = opus
-            self.chunkSamples = max(1, opus.frameSamples)
+            // 60 ms frames, three per relay packet: fewer, larger messages
+            // survive Tor jitter far better than 25 requests per second.
+            self.chunkSamples = max(1, rate * 60 / 1000)
+            self.batchFrames = 3
         } else {
             self.codec = .adpcm
             self.opus = nil
@@ -332,6 +337,44 @@ final class CallAudioEngine {
         if start { player.play() }
     }
 
+    /// Length-prefixed frame batch: [u16 count][u16 len][frame]...
+    static func pack(_ frames: [Data]) -> Data {
+        var out = Data()
+        var count = UInt16(frames.count).bigEndian
+        withUnsafeBytes(of: &count) { out.append(contentsOf: $0) }
+        for frame in frames {
+            var length = UInt16(frame.count).bigEndian
+            withUnsafeBytes(of: &length) { out.append(contentsOf: $0) }
+            out.append(frame)
+        }
+        return out
+    }
+
+    static func unpack(_ data: Data) -> [Data]? {
+        guard data.count >= 2 else { return nil }
+        var cursor = data.startIndex
+        func readU16() -> UInt16? {
+            guard data.distance(from: cursor, to: data.endIndex) >= 2 else {
+                return nil
+            }
+            let hi = UInt16(data[cursor])
+            let lo = UInt16(data[data.index(after: cursor)])
+            cursor = data.index(cursor, offsetBy: 2)
+            return (hi << 8) | lo
+        }
+        guard let count = readU16(), count > 0, count <= 16 else { return nil }
+        var frames: [Data] = []
+        for _ in 0..<count {
+            guard let length = readU16(), length > 0,
+                  data.distance(from: cursor, to: data.endIndex) >= Int(length)
+            else { return nil }
+            let end = data.index(cursor, offsetBy: Int(length))
+            frames.append(Data(data[cursor..<end]))
+            cursor = end
+        }
+        return frames
+    }
+
     // MARK: capture
 
     private func capture(_ buffer: AVAudioPCMBuffer) {
@@ -368,7 +411,11 @@ final class CallAudioEngine {
             pending.removeFirst(chunkSamples)
             if !isMuted {
                 if codec == .opus, let encoded = opus?.encode(chunk) {
-                    chunks.append(encoded)
+                    batch.append(encoded)
+                    if batch.count >= batchFrames {
+                        chunks.append(Self.pack(batch))
+                        batch.removeAll(keepingCapacity: true)
+                    }
                 } else if codec == .adpcm {
                     chunks.append(Adpcm.encode(chunk))
                 }

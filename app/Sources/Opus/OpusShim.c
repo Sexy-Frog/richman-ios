@@ -21,7 +21,7 @@ TenkiOpus *tenki_opus_create(int sample_rate, int bitrate) {
     }
     opus_encoder_ctl(codec->encoder, OPUS_SET_BITRATE(bitrate));
     opus_encoder_ctl(codec->encoder, OPUS_SET_INBAND_FEC(1));
-    opus_encoder_ctl(codec->encoder, OPUS_SET_PACKET_LOSS_PERC(10));
+    opus_encoder_ctl(codec->encoder, OPUS_SET_PACKET_LOSS_PERC(20));
     opus_encoder_ctl(codec->encoder, OPUS_SET_COMPLEXITY(5));
     opus_encoder_ctl(codec->encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
     opus_encoder_ctl(codec->encoder, OPUS_SET_DTX(0));

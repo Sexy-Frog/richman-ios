@@ -361,10 +361,14 @@ public struct CallAudio: Codable, Equatable {
     public var id: String
     public var peer: String?
     public var seq: Int64
-    public var d: String           // ADPCM, base64
+    public var d: String           // ADPCM or length-prefixed Opus frames
+    /// 1 = `d` is a batch of length-prefixed Opus frames (one relay request
+    /// carries several 60 ms frames to keep the Tor path from choking).
+    public var m: Int?
 
-    public init(id: String, peer: String? = nil, seq: Int64, d: String) {
-        self.id = id; self.peer = peer; self.seq = seq; self.d = d
+    public init(id: String, peer: String? = nil, seq: Int64, d: String,
+                m: Int? = nil) {
+        self.id = id; self.peer = peer; self.seq = seq; self.d = d; self.m = m
     }
 }
 

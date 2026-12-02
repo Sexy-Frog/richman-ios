@@ -287,12 +287,12 @@ final class CallStore: ObservableObject {
         let seq = packet.seq
         guard let expected = audioExpected else {
             audioExpected = seq + 1
-            audio?.enqueue(data)
+            playAudio(data, batched: packet.m == 1)
             return
         }
         if seq < expected { return }          // duplicate or too late
         if seq == expected {
-            audio?.enqueue(data)
+            playAudio(data, batched: packet.m == 1)
             audioExpected = expected + 1
             drainAudioBuffer()
             return
@@ -302,10 +302,22 @@ final class CallStore: ObservableObject {
         scheduleGapFlush()
     }
 
+    private func playAudio(_ data: Data, batched: Bool) {
+        guard batched else {
+            audio?.enqueue(data)
+            return
+        }
+        if let frames = CallAudioEngine.unpack(data), !frames.isEmpty {
+            for frame in frames { audio?.enqueue(frame) }
+        } else {
+            audio?.enqueue(data)
+        }
+    }
+
     private func drainAudioBuffer() {
         guard var expected = audioExpected else { return }
         while let data = audioBuffered.removeValue(forKey: expected) {
-            audio?.enqueue(data)
+            playAudio(data, batched: negotiatedCodec == .opus)
             expected += 1
         }
         audioExpected = expected
@@ -319,7 +331,7 @@ final class CallStore: ObservableObject {
     private func scheduleGapFlush() {
         audioGapTask?.cancel()
         audioGapTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            try? await Task.sleep(nanoseconds: 400_000_000)
             guard let self, !Task.isCancelled else { return }
             guard let next = self.audioBuffered.keys.min() else { return }
             self.audio?.conceal()
@@ -405,9 +417,10 @@ final class CallStore: ObservableObject {
         guard phase == .active, !callId.isEmpty else { return }
         // Three 100 ms packets in flight (~300 ms) is the ceiling; beyond that,
         // stale frames would only add delay.
-        guard audioInFlight < 3, let send = sendPayload else { return }
+        guard audioInFlight < 4, let send = sendPayload else { return }
         let packet = CallAudio(
-            id: callId, peer: peerId, seq: seq, d: Base64URL.encode(data)
+            id: callId, peer: peerId, seq: seq, d: Base64URL.encode(data),
+            m: negotiatedCodec == .opus ? 1 : nil
         )
         seq += 1
         guard let json = try? packet.toPayloadJSON() else { return }
