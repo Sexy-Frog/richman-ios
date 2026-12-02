@@ -78,6 +78,15 @@ public final class RelayClient {
         return (obj["p"] as? Int) == 1
     }
 
+    /// Register this install's uid + display name without a push token.
+    /// Used when APNs registration is unavailable (e.g. Lockdown Mode).
+    public func registerIdentity(uid: String, name: String) async throws {
+        let body = try jsonBody(["uid": uid, "name": name])
+        _ = try await postRaw(
+            "v1/register", body: body, contentType: Self.jsonType
+        )
+    }
+
     /// Fetch the optional capability token for this identity. The relay returns
     /// a token only for explicitly allowed identities; otherwise no token.
     public func health(subject: String) async throws -> String? {

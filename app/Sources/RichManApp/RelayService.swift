@@ -75,6 +75,11 @@ actor RelayService {
         )
     }
 
+    func registerIdentity(uid: String, name: String) async throws {
+        guard !uid.isEmpty else { return }
+        try await client("push").registerIdentity(uid: uid, name: name)
+    }
+
     /// Fetch the optional capability token for this identity. It is minted by
     /// the relay only for allowlisted identities.
     func auxToken(subject: String) async throws -> String? {

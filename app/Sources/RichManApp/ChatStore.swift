@@ -392,9 +392,18 @@ final class ChatStore: ObservableObject {
     /// not be read must not clear the relay's existing mapping.
     private func registerPushIfNeeded(force: Bool = false) {
         refreshEventBoxes()
-        guard loaded, identityReady,
-              pushToken != nil || voipToken != nil,
-              let service = relayService() else { return }
+        guard loaded, identityReady, let service = relayService() else { return }
+        // A device without an APNs token (Lockdown Mode, MDM, or a failed
+        // registration) still registers its identity so the account exists on
+        // the relay; requests are then answered on the next foreground.
+        if pushToken == nil && voipToken == nil {
+            Task {
+                try? await service.registerIdentity(
+                    uid: myId, name: displayName
+                )
+            }
+            return
+        }
         let boxes = Set(
             contacts.filter { !$0.official }.compactMap(\.recvBox)
         ).union(pendingBoxes)
