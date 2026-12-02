@@ -345,11 +345,13 @@ public struct CallSignal: Codable, Equatable {
     public var id: String
     public var n: String?          // display name (offer)
     public var sr: Int?            // negotiated sample rate (offer/answer)
+    public var codec: String?      // "opus" when both sides support it
     public var why: String?        // end reason (end)
 
     public init(t: String, id: String, n: String? = nil, sr: Int? = nil,
-                why: String? = nil) {
-        self.t = t; self.id = id; self.n = n; self.sr = sr; self.why = why
+                codec: String? = nil, why: String? = nil) {
+        self.t = t; self.id = id; self.n = n; self.sr = sr
+        self.codec = codec; self.why = why
     }
 }
 

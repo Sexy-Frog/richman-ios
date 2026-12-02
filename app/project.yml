@@ -48,6 +48,7 @@ targets:
     platform: iOS
     sources:
       - Sources/RichManApp
+      - Sources/Opus
     dependencies:
       - package: RichManCore
         product: RichManCore
@@ -92,6 +93,19 @@ targets:
             CFBundleURLSchemes: [richman]
     settings:
       base:
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Opus/TenkiOpus-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/Sources/Opus
+          - $(SRCROOT)/Sources/Opus/include
+          - $(SRCROOT)/Sources/Opus/celt
+          - $(SRCROOT)/Sources/Opus/silk
+          - $(SRCROOT)/Sources/Opus/silk/float
+          - $(SRCROOT)/Sources/Opus/src
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - $(inherited)
+          - OPUS_BUILD=1
+          - HAVE_CONFIG_H=1
+          - VAR_ARRAYS=1
         PRODUCT_BUNDLE_IDENTIFIER: works.kelvins.richman
         TARGETED_DEVICE_FAMILY: "1"
       configs:

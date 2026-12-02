@@ -31,6 +31,7 @@ final class CallStore: ObservableObject {
     private var audio: CallAudioEngine?
     private var seq: Int64 = 0
     private var negotiatedRate = 16_000
+    private var negotiatedCodec: CallCodec = .adpcm
     /// Cap on audio packets waiting for Tor. Dropping frames keeps latency
     /// bounded instead of letting the call fall seconds behind.
     private var audioInFlight = 0
@@ -102,9 +103,11 @@ final class CallStore: ObservableObject {
             self.wasActive = false
             self.acceptWhenOffered = false
             self.usesSystemUI = false
-            self.negotiatedRate = 16_000
+            self.negotiatedRate = 24_000
+            self.negotiatedCodec = .opus
             self.send(CallSignal(t: MessageType.callOffer.rawValue,
-                                 id: self.callId, sr: 16_000))
+                                 id: self.callId, sr: 24_000,
+                                 codec: CallCodec.opus.rawValue))
             self.onFastPolling?(true, self.peerId)
             CallRinger.shared.startOutgoing()
             self.armTimeout("応答がありません")
@@ -126,7 +129,9 @@ final class CallStore: ObservableObject {
             CallKitManager.shared.answerFromApp()
         }
         send(CallSignal(t: MessageType.callAnswer.rawValue,
-                        id: callId, sr: negotiatedRate))
+                        id: callId, sr: negotiatedRate,
+                        codec: negotiatedCodec == .opus
+                            ? CallCodec.opus.rawValue : nil))
         activate()
     }
 
@@ -212,7 +217,13 @@ final class CallStore: ObservableObject {
             wasActive = false
             let fallback = signal.n?.isEmpty == false ? signal.n! : "着信"
             peerName = nameResolver?(peerId) ?? fallback
-            negotiatedRate = min(16_000, signal.sr ?? 8_000)
+            if signal.codec == CallCodec.opus.rawValue {
+                negotiatedCodec = .opus
+                negotiatedRate = 24_000
+            } else {
+                negotiatedCodec = .adpcm
+                negotiatedRate = min(16_000, signal.sr ?? 8_000)
+            }
             error = nil
             phase = .incoming
             // The VoIP push already put the native call screen on the lock
@@ -227,7 +238,13 @@ final class CallStore: ObservableObject {
 
         case MessageType.callAnswer.rawValue:
             guard phase == .calling, signal.id == callId else { return }
-            negotiatedRate = signal.sr ?? 8_000
+            if signal.codec == CallCodec.opus.rawValue {
+                negotiatedCodec = .opus
+                negotiatedRate = min(24_000, signal.sr ?? 24_000)
+            } else {
+                negotiatedCodec = .adpcm
+                negotiatedRate = min(16_000, signal.sr ?? 8_000)
+            }
             activate()
 
         case MessageType.callEnd.rawValue:
@@ -347,7 +364,9 @@ final class CallStore: ObservableObject {
     private func startAudio(attempt: Int) {
         guard phase == .active else { return }
         do {
-            let engine = CallAudioEngine(rate: negotiatedRate)
+            let engine = CallAudioEngine(
+                rate: negotiatedRate, codec: negotiatedCodec
+            )
             // The tap fires on the realtime audio thread; hop back to the main
             // actor before touching @Published state or the relay.
             engine.onChunk = { [weak self] chunk in

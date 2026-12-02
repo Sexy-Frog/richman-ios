@@ -10,11 +10,18 @@ import RichManCore
 /// interruption) re-applies the chosen output. `AVAudioEngine` can stop when
 /// the route or sample rate changes, so the engine is restarted automatically
 /// instead of leaving the call silent.
+enum CallCodec: String {
+    case adpcm
+    case opus
+}
+
 final class CallAudioEngine {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let format: AVAudioFormat
     private let chunkSamples: Int
+    private let codec: CallCodec
+    private let opus: OpusCodec?
     private var converter: AVAudioConverter?
 
     private let lock = NSLock()
@@ -36,14 +43,24 @@ final class CallAudioEngine {
     private var tapInstalled = false
     private var observers: [NSObjectProtocol] = []
 
-    init(rate: Int) {
+    init(rate: Int, codec: CallCodec = .adpcm) {
         self.format = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: Double(rate),
             channels: 1,
             interleaved: true
         )!
-        self.chunkSamples = max(1, rate * 100 / 1000)
+        if codec == .opus, let opus = OpusCodec(sampleRate: rate) {
+            self.codec = .opus
+            self.opus = opus
+            self.chunkSamples = max(1, opus.frameSamples)
+        } else {
+            self.codec = .adpcm
+            self.opus = nil
+            // 100 ms ADPCM frames keep latency close to Signal's while still
+            // fitting comfortably in one encrypted relay envelope.
+            self.chunkSamples = max(1, rate * 100 / 1000)
+        }
     }
 
     // MARK: session
@@ -250,13 +267,21 @@ final class CallAudioEngine {
     /// playback starts; a deep backlog drops new frames instead of growing
     /// latency without bound.
     func enqueue(_ data: Data) {
-        play(Adpcm.decode(data))
+        if codec == .opus {
+            if let pcm = opus?.decode(data) { play(pcm) }
+        } else {
+            play(Adpcm.decode(data))
+        }
     }
 
     /// Packet-loss concealment: when a frame never arrives, replay the last
     /// one at reduced volume so the stream keeps a natural cadence instead of
     /// clicking and stalling.
     func conceal() {
+        if codec == .opus {
+            if let pcm = opus?.conceal() { play(pcm) }
+            return
+        }
         lock.lock()
         let last = lastPcm
         lock.unlock()
@@ -341,7 +366,13 @@ final class CallAudioEngine {
         while pending.count >= chunkSamples {
             let chunk = Array(pending.prefix(chunkSamples))
             pending.removeFirst(chunkSamples)
-            if !isMuted { chunks.append(Adpcm.encode(chunk)) }
+            if !isMuted {
+                if codec == .opus, let encoded = opus?.encode(chunk) {
+                    chunks.append(encoded)
+                } else if codec == .adpcm {
+                    chunks.append(Adpcm.encode(chunk))
+                }
+            }
         }
         lock.unlock()
 
