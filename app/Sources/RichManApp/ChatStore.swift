@@ -212,6 +212,13 @@ final class ChatStore: ObservableObject {
 
     var myId: String { crypto.myId }
 
+    /// Name sent to peers: the onboarding placeholder must never leak as a
+    /// real display name (the added friend otherwise shows up as 自分).
+    private var wireName: String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed == "自分" ? "" : trimmed
+    }
+
     /// False when the real crypto provider could not be opened (the device was
     /// locked before the first unlock since boot). While false the store must
     /// not read, write, poll or register: that would replace the sealed state
@@ -733,7 +740,7 @@ final class ChatStore: ObservableObject {
     private func announceProfileIfNeeded() {
         guard !profileAnnounced, relayService() != nil else { return }
         profileAnnounced = true
-        sendProfile(ProfileMessage(n: displayName, av: -1))
+        sendProfile(ProfileMessage(n: wireName, av: -1))
     }
 
     /// Apply a decrypted inbound message: learn the peer's reply mailbox,
@@ -1207,7 +1214,7 @@ final class ChatStore: ObservableObject {
         case .clear:
             pendingAvatar = nil
             UserDefaults.standard.set(false, forKey: "rm.avatarPublished")
-            sendProfile(ProfileMessage(n: displayName, av: 0))
+            sendProfile(ProfileMessage(n: wireName, av: 0))
         case .image(let image):
             var allDelivered = true
             for peer in contacts where !peer.official && peer.box != nil {
@@ -2672,7 +2679,7 @@ final class ChatStore: ObservableObject {
     func makeInvite() throws -> String {
         let box = Self.randomBytes(32)
         return String(
-            decoding: try crypto.buildInviteBundle(displayName: displayName, box: box),
+            decoding: try crypto.buildInviteBundle(displayName: wireName, box: box),
             as: UTF8.self
         )
     }
@@ -2682,7 +2689,7 @@ final class ChatStore: ObservableObject {
     /// that carries `{v,id,n,tag,box,k,t}`. Only the scanner can open the blob.
     func makeRelayInvite(using transport: RelayTransport) async throws -> String {
         let box = Self.randomBytes(32)
-        let bundle = try crypto.buildInviteBundle(displayName: displayName, box: box)
+        let bundle = try crypto.buildInviteBundle(displayName: wireName, box: box)
         // Throws for the mock provider (its JSON has no prekey material), which
         // makes the caller fall back to the local invite.
         let material = try PrekeyBundle.decode(bundle)
@@ -2804,7 +2811,7 @@ final class ChatStore: ObservableObject {
         scheduleSave()
         // Announce ourselves immediately so the inviter's app creates the
         // contact without waiting for the first chat message.
-        sendProfile(ProfileMessage(n: displayName, av: -1), to: c.id)
+        sendProfile(ProfileMessage(n: wireName, av: -1), to: c.id)
         if let image = avatarProvider?() {
             Task { await self.uploadAvatar(image, to: c.id) }
         }

@@ -45,7 +45,9 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
         manager.distanceFilter = 50
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
-        manager.showsBackgroundLocationIndicator = true
+        // Hide the blue background-location pill. iOS still shows the
+        // status-bar arrow briefly when a fix is delivered.
+        manager.showsBackgroundLocationIndicator = false
         guard hasPermission else { return }
         if authorization == .authorizedWhenInUse {
             manager.requestAlwaysAuthorization()
@@ -56,6 +58,26 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
 
     func stop() {
         manager.stopUpdatingLocation()
+    }
+
+    /// While backgrounded, switch from continuous updates to significant-change
+    /// monitoring so the system indicator stays quiet; it still wakes us for a
+    /// pending request.
+    func enterBackground() {
+        #if targetEnvironment(simulator)
+        return
+        #else
+        guard hasPermission else { return }
+        manager.stopUpdatingLocation()
+        manager.startMonitoringSignificantLocationChanges()
+        #endif
+    }
+
+    func enterForeground() {
+        manager.stopMonitoringSignificantLocationChanges()
+        if hasPermission {
+            manager.startUpdatingLocation()
+        }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

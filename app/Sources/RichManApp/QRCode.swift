@@ -58,20 +58,24 @@ enum QRCode {
             UIColor(red: 0x3A / 255, green: 0x76 / 255, blue: 0xF0 / 255, alpha: 1).setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: mark * 0.24).fill()
 
-            let text = "T" as NSString
-            let font = UIFont.systemFont(ofSize: mark * 0.58, weight: .heavy)
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: UIColor.white,
-            ]
-            let textSize = text.size(withAttributes: attributes)
-            text.draw(
-                at: CGPoint(
-                    x: rect.midX - textSize.width / 2,
-                    y: rect.midY - textSize.height / 2
-                ),
-                withAttributes: attributes
-            )
+            if let icon = UIImage(named: "BrandMark") {
+                icon.draw(in: rect)
+            } else {
+                let text = "T" as NSString
+                let font = UIFont.systemFont(ofSize: mark * 0.58, weight: .heavy)
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: UIColor.white,
+                ]
+                let textSize = text.size(withAttributes: attributes)
+                text.draw(
+                    at: CGPoint(
+                        x: rect.midX - textSize.width / 2,
+                        y: rect.midY - textSize.height / 2
+                    ),
+                    withAttributes: attributes
+                )
+            }
         }
     }
 }

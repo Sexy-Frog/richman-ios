@@ -166,6 +166,7 @@ struct RootView: View {
             switch phase {
             case .active:
                 privacyCover = false
+                location.enterForeground()
                 if let at = backgroundedAt, autoLockSeconds > 0,
                    Date().timeIntervalSince(at) >= Double(autoLockSeconds) {
                     if calls.phase == .idle {
@@ -188,6 +189,7 @@ struct RootView: View {
                 registerPushIfPossible()
                 applySecurityZoneIfNeeded()
             case .background:
+                location.enterBackground()
                 privacyCover = true
                 backgroundedAt = Date()
                 store.attachRelayFactory(nil)
