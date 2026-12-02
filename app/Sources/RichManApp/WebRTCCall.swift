@@ -30,8 +30,10 @@ final class WebRTCCall: NSObject {
         ),
     ]
 
+    private static let sslReady: Bool = { RTCInitializeSSL(); return true }()
+
     override init() {
-        RTCInitializeSSL()
+        _ = Self.sslReady
         let encoder = RTCDefaultVideoEncoderFactory()
         let decoder = RTCDefaultVideoDecoderFactory()
         factory = RTCPeerConnectionFactory(
