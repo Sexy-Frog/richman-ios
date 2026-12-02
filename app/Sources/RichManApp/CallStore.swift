@@ -289,6 +289,10 @@ final class CallStore: ObservableObject {
                         }
                     }
                 }
+            } else if signal.rtc != 1 {
+                // The peer answered without WebRTC: use the relay path at once.
+                rtcCall?.close()
+                rtcCall = nil
             }
             activate()
 
