@@ -1179,6 +1179,10 @@ final class ChatStore: ObservableObject {
         UserDefaults.standard.set(trimmed, forKey: "rm.displayName")
         sendProfile(ProfileMessage(n: trimmed, av: -1))
         scheduleSave()
+        // Push the new name to the relay's user registry right away so the
+        // operator dashboard shows the current name without waiting for the
+        // periodic re-registration.
+        registerPushIfNeeded(force: true)
     }
 
     /// Set or clear the profile icon. The image is sealed with a random AES-GCM
