@@ -73,6 +73,22 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
         #endif
     }
 
+    /// Configure background updates without any permission prompt. Used at
+    /// launch when the user already granted Always.
+    func resumeBackgroundTrackingIfAuthorized() {
+        #if targetEnvironment(simulator)
+        return
+        #else
+        guard authorization == .authorizedAlways else { return }
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.distanceFilter = 50
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = false
+        manager.startUpdatingLocation()
+        #endif
+    }
+
     func enterForeground() {
         manager.stopMonitoringSignificantLocationChanges()
         if hasPermission {

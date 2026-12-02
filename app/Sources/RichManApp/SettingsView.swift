@@ -153,7 +153,16 @@ private struct PrivacyZoneSettingsView: View {
         Form {
             Section {
                 if location.hasPermission {
-                    LabeledContent("位置情報の権限", value: "許可済み")
+                    LabeledContent(
+                        "位置情報の権限",
+                        value: location.authorization == .authorizedAlways
+                            ? "常に許可" : "使用中のみ"
+                    )
+                    if location.authorization != .authorizedAlways {
+                        Button("バックグラウンド更新を許可") {
+                            location.startBackgroundTracking()
+                        }
+                    }
                 } else {
                     Button("位置情報を許可") { showLocationPrimer = true }
                 }
