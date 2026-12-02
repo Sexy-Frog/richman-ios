@@ -58,6 +58,7 @@ final class ChatStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     /// During a call the active peer is long-polled first for low latency.
     private var fastPeer: String?
+    private var eventHealthy = false
     /// Messages whose first delivery attempt failed. They are retried until
     /// the relay accepts them (Signal keeps a similar outbox).
     private struct OutboxItem {
@@ -468,15 +469,15 @@ final class ChatStore: ObservableObject {
     /// Start the persistent receive channel. Only called in direct mode; the
     /// relay sends a tiny wake when any of these mailboxes changes.
     func startEventChannel(url: URL) {
-        if UserDefaults.standard.bool(forKey: "rm.compat") {
-            // Lockdown/compat mode: plain HTTPS polling only.
-            return
-        }
         guard eventSocket == nil else { return }
-        eventSocket = EventSocket(url: url, boxes: currentBoxList()) {
+        let socket = EventSocket(url: url, boxes: currentBoxList()) {
             [weak self] in
             Task { await self?.pollOnce() }
         }
+        socket.onHealthChange = { [weak self] healthy in
+            Task { @MainActor in self?.eventHealthy = healthy }
+        }
+        eventSocket = socket
     }
 
     func stopEventChannel() {

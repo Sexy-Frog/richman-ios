@@ -16,6 +16,9 @@ final class EventSocket {
     private var retryTask: Task<Void, Never>?
     private var retryDelay: Double = 2
     private var stopped = false
+    /// True while the socket is connected and the relay said ready.
+    private(set) var healthy = false
+    var onHealthChange: ((Bool) -> Void)?
 
     init(url: URL, boxes: [String], onWake: @escaping () -> Void) {
         self.url = url
@@ -78,6 +81,10 @@ final class EventSocket {
                             self?.onWake()
                         } else if text == "ready" {
                             self?.retryDelay = 2
+                            if self?.healthy != true {
+                                self?.healthy = true
+                                self?.onHealthChange?(true)
+                            }
                         }
                     }
                 } catch {
@@ -85,6 +92,10 @@ final class EventSocket {
                 }
             }
             guard !Task.isCancelled else { return }
+            if self?.healthy != false {
+                self?.healthy = false
+                self?.onHealthChange?(false)
+            }
             self?.scheduleReconnect()
         }
     }

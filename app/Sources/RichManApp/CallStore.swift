@@ -424,8 +424,7 @@ final class CallStore: ObservableObject {
     }
 
     private var rtcAllowed: Bool {
-        if UserDefaults.standard.bool(forKey: "rm.compat") { return false }
-        return !(UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
+        !(UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
     }
 
     private func beginRTCOrRelayOffer() {
@@ -449,10 +448,11 @@ final class CallStore: ObservableObject {
             Task { @MainActor in
                 guard let self, self.callId == id,
                       self.phase == .calling else { return }
+                let usable = sdp?.contains("candidate:") == true
                 self.send(CallSignal(
                     t: MessageType.callOffer.rawValue, id: id, sr: 24_000,
                     codec: CallCodec.opus.rawValue,
-                    rtc: sdp == nil ? nil : 1, sdp: sdp
+                    rtc: usable ? 1 : nil, sdp: usable ? sdp : nil
                 ))
             }
         }
@@ -461,7 +461,7 @@ final class CallStore: ObservableObject {
     private func scheduleRTCFallback() {
         rtcFallback?.cancel()
         rtcFallback = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 7_000_000_000)
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
             guard let self, !Task.isCancelled, !self.usingRTC else { return }
             self.fallbackToRelay()
         }
