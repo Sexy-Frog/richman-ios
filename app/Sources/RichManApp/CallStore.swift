@@ -280,7 +280,7 @@ final class CallStore: ObservableObject {
             if signal.rtc == 1, let rtc = rtcCall,
                let sdp = signal.sdp, !sdp.isEmpty {
                 rtc.setAnswer(sdp) { ok in
-                    Task { @MainActor in
+                    Task { @MainActor [weak self] in
                         guard let self else { return }
                         if ok {
                             self.usingRTC = true
