@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import PhotosUI
+import RichManCore
 
 /// Settings hub. Each category lives on its own screen so this list stays a
 /// short, predictable index (profile + five destinations).
