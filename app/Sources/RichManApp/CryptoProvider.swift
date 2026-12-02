@@ -81,7 +81,9 @@ enum CryptoProviderFactory {
 /// non-secure values so screens render and flows wire up; never ships in a
 /// device build.
 final class MockCryptoProvider: CryptoProvider {
-    let myId = "mock-" + String(UUID().uuidString.lowercased().prefix(8))
+    // Stable 43-character id (base64url shape) so simulator builds register as
+    // one account on the relay instead of minting a new "mock-…" id per launch.
+    let myId = "x6El4IL4cIMWG7DfWwkLRFDBQ5P28naAMpofbTZebrg"
 
     func buildInviteBundle(displayName: String, box: Data) throws -> Data {
         let qr = QRInvite(
