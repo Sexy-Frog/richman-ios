@@ -167,7 +167,7 @@ struct AddFriendView: View {
                 ShareLink(
                     item: shareFile,
                     preview: SharePreview(
-                        "Tenki の招待",
+                        "TENKI の招待",
                         image: cardImage.map { Image(uiImage: $0) } ?? Image(systemName: "qrcode")
                     )
                 ) {

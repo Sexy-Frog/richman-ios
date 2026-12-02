@@ -149,7 +149,7 @@ enum MediaStore {
                     options: []
                 )
             }
-            let text = "Tenki" as NSString
+            let text = "TENKI" as NSString
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: UIFont.boldSystemFont(ofSize: 52),
                 .foregroundColor: UIColor.white,

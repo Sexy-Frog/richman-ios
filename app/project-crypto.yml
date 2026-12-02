@@ -62,7 +62,7 @@ targets:
     info:
       path: Info-Crypto.plist
       properties:
-        CFBundleDisplayName: Tenki
+        CFBundleDisplayName: TENKI
         CFBundleShortVersionString: "1.2"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         # Export compliance: standard published encryption (libsignal/Signal

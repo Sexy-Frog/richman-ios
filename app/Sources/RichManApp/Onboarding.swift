@@ -49,7 +49,7 @@ struct OnboardingView: View {
     private static let introPages: [(icon: String, title: String, text: String)] = [
         (
             "lock.shield.fill",
-            "Tenki へようこそ",
+            "TENKI へようこそ",
             "広告も追跡もない、プライバシー重視のメッセンジャーです。"
         ),
         (
@@ -210,7 +210,7 @@ struct OnboardingView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Tenki 利用規約")
+                    Text("TENKI 利用規約")
                         .font(.headline)
                     Text(TermsText.updated)
                         .font(.caption2)

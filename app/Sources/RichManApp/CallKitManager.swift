@@ -42,7 +42,7 @@ final class CallKitManager: NSObject {
         guard !started else { return }
         started = true
 
-        let config = CXProviderConfiguration(localizedName: "Tenki")
+        let config = CXProviderConfiguration(localizedName: "TENKI")
         config.supportsVideo = false
         config.maximumCallGroups = 1
         config.maximumCallsPerCallGroup = 1
@@ -112,8 +112,8 @@ final class CallKitManager: NSObject {
         guard let calls = AppServices.shared.calls else {
             let uuid = UUID()
             let update = CXCallUpdate()
-            update.remoteHandle = CXHandle(type: .generic, value: "Tenki")
-            update.localizedCallerName = "Tenki"
+            update.remoteHandle = CXHandle(type: .generic, value: "TENKI")
+            update.localizedCallerName = "TENKI"
             provider.reportNewIncomingCall(with: uuid, update: update) { _ in
                 provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
             }
@@ -124,8 +124,8 @@ final class CallKitManager: NSObject {
         // dropping it.
         if activeSystemCall {
             let update = CXCallUpdate()
-            update.remoteHandle = CXHandle(type: .generic, value: "Tenki")
-            update.localizedCallerName = "Tenki"
+            update.remoteHandle = CXHandle(type: .generic, value: "TENKI")
+            update.localizedCallerName = "TENKI"
             provider.reportNewIncomingCall(with: callUUID, update: update) { _ in }
             Task { @MainActor in
                 await AppServices.shared.handleVoIPCall(box: box)
@@ -139,8 +139,8 @@ final class CallKitManager: NSObject {
         pendingBox = box
 
         let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: "Tenki")
-        update.localizedCallerName = "Tenki"
+        update.remoteHandle = CXHandle(type: .generic, value: "TENKI")
+        update.localizedCallerName = "TENKI"
         update.hasVideo = false
         update.supportsHolding = false
         update.supportsGrouping = false

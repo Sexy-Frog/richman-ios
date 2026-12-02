@@ -63,7 +63,7 @@ jobs:
           set -euo pipefail
           xcodegen generate --spec project-crypto.yml
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ inputs.build_number }}" Info-Crypto.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Tenki Dev" Info-Crypto.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName TENKI Dev" Info-Crypto.plist
 
       - name: Archive (Debug, unsigned)
         working-directory: app
@@ -90,7 +90,7 @@ jobs:
           APP="build/RichManDev.xcarchive/Products/Applications/RichManCryptoApp.app"
           test -d "$APP"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ inputs.build_number }}" "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Tenki Dev" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName TENKI Dev" "$APP/Info.plist"
           plutil -replace UIBackgroundModes -json \
             '["fetch","remote-notification","voip","location"]' "$APP/Info.plist"
 

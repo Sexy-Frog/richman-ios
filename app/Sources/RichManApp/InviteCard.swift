@@ -73,19 +73,19 @@ struct InviteCardView: View {
                 .frame(width: 700, height: 700)
 
                 VStack(spacing: 14) {
-                    Text(name.isEmpty ? "Tenki" : name)
+                    Text(name.isEmpty ? "TENKI" : name)
                         .font(.system(size: 60, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("Tenki でスキャン")
+                    Text("TENKI でスキャン")
                         .font(.system(size: 30, weight: .medium, design: .rounded))
                         .foregroundStyle(.white.opacity(0.6))
                 }
 
                 Spacer(minLength: 150)
 
-                Text("Tenki")
+                Text("TENKI")
                     .font(.system(size: 34, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.bottom, 60)

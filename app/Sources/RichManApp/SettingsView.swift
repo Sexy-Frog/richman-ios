@@ -478,7 +478,7 @@ private struct AboutSettingsView: View {
                 Button("プライバシーポリシー") { showPolicy = true }
                 Link("利用規約", destination: SupportConfig.termsURL)
             } footer: {
-                Text("Tenki は広告・解析SDK・トラッカーを使用しません。")
+                Text("TENKI は広告・解析SDK・トラッカーを使用しません。")
             }
         }
         .navigationTitle("アプリ")
@@ -630,7 +630,7 @@ private struct PrivacySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Tenki は、電話番号・メールアドレスを登録せず、メッセージ・画像・ファイル・通話音声を端末間でエンドツーエンド暗号化します。通信は Tor を経由します。")
+                    Text("TENKI は、電話番号・メールアドレスを登録せず、メッセージ・画像・ファイル・通話音声を端末間でエンドツーエンド暗号化します。通信は Tor を経由します。")
                     Group {
                         Text("収集する情報").font(.headline)
                         Text("・アカウント識別子: 端末内で生成する公開鍵。電話番号・メール・広告IDは収集しません。\n・メッセージと添付: 暗号化した中継サーバーが一時的に預かり、配信確認後に削除します。\n・位置情報: プライバシーゾーンを有効化すると位置情報の利用許可を求め、許可後に端末で位置情報を取得します。取得した位置はゾーン判定に使います。")

@@ -57,7 +57,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Tenki
+        CFBundleDisplayName: TENKI
         CFBundleShortVersionString: "1.2"
         # Export compliance: the app uses standard published encryption
         # (libsignal/Signal protocol, TLS, Tor) for its own messaging, which

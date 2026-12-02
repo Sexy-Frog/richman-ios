@@ -67,7 +67,7 @@ struct ReportSheet: View {
         """
         通報理由: \(reason)
         相手の公開ID: \(contact.id)
-        アプリ: Tenki iOS
+        アプリ: TENKI iOS
         日時: \(Date().formatted())
         送信先: \(SupportConfig.email)
         """
