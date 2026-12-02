@@ -444,11 +444,19 @@ private struct DataSettingsView: View {
 private struct NetworkSettingsView: View {
     @EnvironmentObject private var tor: TorSession
     @AppStorage("rm.useTor") private var useTor = false
+    @AppStorage("rm.compat") private var compat = false
 
     var body: some View {
         Form {
             Section {
+                Toggle("互換モード（ロックダウンモード向け）", isOn: $compat)
+            } footer: {
+                Text("オン: 常時ポーリング（WebSocketなし）、通話はリレー経由、Torは使いません。iOSのロックダウンモードで接続や通話が不安定な場合に有効にしてください。次回起動時に反映されます。")
+            }
+
+            Section {
                 Toggle("高匿名モード（Tor）", isOn: $useTor)
+                    .disabled(compat)
                 LabeledContent("接続", value: tor.statusText)
                 if useTor && !tor.supportsTor {
                     Text("このビルドではTorを利用できません。次回起動時に直接接続へ戻してください。")

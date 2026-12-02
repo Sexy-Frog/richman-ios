@@ -424,7 +424,8 @@ final class CallStore: ObservableObject {
     }
 
     private var rtcAllowed: Bool {
-        !(UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
+        if UserDefaults.standard.bool(forKey: "rm.compat") { return false }
+        return !(UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
     }
 
     private func beginRTCOrRelayOffer() {

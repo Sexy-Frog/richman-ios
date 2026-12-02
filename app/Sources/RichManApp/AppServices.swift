@@ -293,7 +293,9 @@ final class AppServices {
     /// CallKit still rings and the offer is fetched once the app is opened.
     @MainActor
     private func transportFactory() -> (@Sendable (String) -> RelayTransport)? {
-        let useTor = UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false
+        let compat = UserDefaults.standard.bool(forKey: "rm.compat")
+        let useTor = !compat
+            && (UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
         if useTor {
             return tor?.readyTransportFactory
         }

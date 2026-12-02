@@ -58,6 +58,19 @@ final class ChatStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     /// During a call the active peer is long-polled first for low latency.
     private var fastPeer: String?
+    /// Messages whose first delivery attempt failed. They are retried until
+    /// the relay accepts them (Signal keeps a similar outbox).
+    private struct OutboxItem {
+        let peerId: String
+        let payload: Data
+        let markMid: String
+        let silent: Bool
+        let voip: Bool
+        var attempts: Int
+        let createdAt: Date
+    }
+    private var outbox: [OutboxItem] = []
+    private var outboxTask: Task<Void, Never>?
     /// Call signaling/audio hooks, wired by RootView to `CallStore`.
     var onCallSignal: ((String, CallSignal) -> Void)?
     var onCallAudio: ((String, CallAudio) -> Void)?
@@ -455,6 +468,10 @@ final class ChatStore: ObservableObject {
     /// Start the persistent receive channel. Only called in direct mode; the
     /// relay sends a tiny wake when any of these mailboxes changes.
     func startEventChannel(url: URL) {
+        if UserDefaults.standard.bool(forKey: "rm.compat") {
+            // Lockdown/compat mode: plain HTTPS polling only.
+            return
+        }
         guard eventSocket == nil else { return }
         eventSocket = EventSocket(url: url, boxes: currentBoxList()) {
             [weak self] in
@@ -1407,12 +1424,70 @@ final class ChatStore: ObservableObject {
                     let retry = attempt < max(retries, markMid.isEmpty ? 0 : 3)
                     guard retry else {
                         self?.markMessage(peerId, mid: markMid, delivery: .sent)
+                        if !markMid.isEmpty {
+                            self?.enqueueOutbox(
+                                peerId: peerId, payload: payload,
+                                markMid: markMid, silent: silent, voip: voip
+                            )
+                        }
                         return
                     }
                     try? await Task.sleep(
                         nanoseconds: UInt64(attempt) * 1_000_000_000
                     )
                 }
+            }
+        }
+    }
+
+    // MARK: outbox
+
+    private func enqueueOutbox(
+        peerId: String, payload: Data, markMid: String,
+        silent: Bool, voip: Bool
+    ) {
+        guard !outbox.contains(where: { $0.markMid == markMid }) else { return }
+        outbox.append(OutboxItem(
+            peerId: peerId, payload: payload, markMid: markMid,
+            silent: silent, voip: voip, attempts: 0, createdAt: Date()
+        ))
+        startOutbox()
+    }
+
+    private func startOutbox() {
+        guard outboxTask == nil else { return }
+        outboxTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard let self else { return }
+                await self.flushOutbox()
+            }
+        }
+    }
+
+    /// Retry every queued message once. Called by the timer and on foreground.
+    func flushOutbox() async {
+        guard !outbox.isEmpty else { return }
+        let now = Date()
+        outbox.removeAll { now.timeIntervalSince($0.createdAt) > 3600 }
+        guard !outbox.isEmpty else { return }
+        for index in outbox.indices.reversed() {
+            var item = outbox[index]
+            guard let peer = contact(item.peerId),
+                  let boxText = peer.box,
+                  let box = try? Base64URL.decode(boxText), box.count == 32,
+                  let service = relayService(),
+                  let replyBox = ensureRecvBox(item.peerId) else { continue }
+            do {
+                try await service.send(
+                    payload: item.payload, to: item.peerId, box: box,
+                    replyBox: replyBox, silent: item.silent, voip: item.voip
+                )
+                markMessage(item.peerId, mid: item.markMid, delivery: .delivered)
+                outbox.remove(at: index)
+            } catch {
+                item.attempts += 1
+                outbox[index] = item
             }
         }
     }

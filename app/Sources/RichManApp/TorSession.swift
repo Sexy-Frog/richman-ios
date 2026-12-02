@@ -102,7 +102,10 @@ final class TorSession: ObservableObject {
     /// Default: direct HTTPS. `rm.useTor` opts into the high-anonymity Tor path
     /// (takes effect on the next launch).
     var useTor: Bool {
-        UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false
+        // Compatibility mode (iOS Lockdown Mode) never uses Tor: the SOCKS
+        // stack is the most fragile part of the transport there.
+        if UserDefaults.standard.bool(forKey: "rm.compat") { return false }
+        return UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false
     }
 
     private var directTransport: DirectTransport? {
