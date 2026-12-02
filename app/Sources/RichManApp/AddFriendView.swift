@@ -25,9 +25,15 @@ struct AddFriendView: View {
     @State private var generating = true
     @State private var info: String?
     @State private var error: String?
+    /// Called with the new contact so the parent can open its chat.
+    var onAdded: ((Contact) -> Void)?
 
-    init(initialCode: String = "") {
+    init(
+        initialCode: String = "",
+        onAdded: ((Contact) -> Void)? = nil
+    ) {
         _scanned = State(initialValue: initialCode)
+        self.onAdded = onAdded
     }
 
     var body: some View {
@@ -356,12 +362,13 @@ struct AddFriendView: View {
             info = nil
         }
         do {
-            _ = try await store.addFriend(
+            let contact = try await store.addFriend(
                 inviteText: raw,
                 using: transport
             )
             info = "追加しました。"
             scanned = ""
+            onAdded?(contact)
             dismiss()
         } catch let e as InviteError {
             error = message(for: e)

@@ -421,11 +421,12 @@ struct FriendsView: View {
     @EnvironmentObject private var tor: TorSession
     @State private var showAdd = false
     @State private var reportTarget: Contact?
+    @State private var path: [Contact] = []
 
     private var friends: [Contact] { store.contacts.filter { !$0.official } }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if friends.isEmpty {
                     EmptyState(
@@ -478,9 +479,12 @@ struct FriendsView: View {
                 FABButton(label: "友だちを追加") { showAdd = true }
             }
             .sheet(isPresented: $showAdd) {
-                AddFriendView()
-                    .environmentObject(store)
-                    .environmentObject(tor)
+                AddFriendView { contact in
+                    showAdd = false
+                    path.append(contact)
+                }
+                .environmentObject(store)
+                .environmentObject(tor)
             }
             .sheet(item: $reportTarget) { ReportSheet(contact: $0).environmentObject(store) }
         }
