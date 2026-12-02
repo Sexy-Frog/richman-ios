@@ -476,24 +476,55 @@ private struct DataSettingsView: View {
 
 private struct NetworkSettingsView: View {
     @EnvironmentObject private var tor: TorSession
-    @AppStorage("rm.useTor") private var useTor = false
+    @State private var testing = false
+    @State private var result: String?
 
     var body: some View {
         Form {
             Section {
-                Toggle("高匿名モード（Tor）", isOn: $useTor)
-                LabeledContent("接続", value: tor.statusText)
-                if useTor && !tor.supportsTor {
-                    Text("このビルドではTorを利用できません。次回起動時に直接接続へ戻してください。")
+                LabeledContent("接続", value: "直接HTTPS")
+                Button {
+                    test()
+                } label: {
+                    HStack {
+                        Text("接続テスト")
+                        Spacer()
+                        if testing { ProgressView() }
+                    }
+                }
+                .disabled(testing)
+                if let result {
+                    Text(result)
                         .font(.caption)
-                        .foregroundStyle(RM.error)
+                        .foregroundStyle(
+                            result.hasPrefix("OK") ? RM.primary : RM.error
+                        )
                 }
             } footer: {
-                Text("オフ: HTTPSでリレーへ直接接続します（高速・通知が安定）。オン: Tor経由でIPアドレスを隠します（接続と配信が遅くなります）。切り替えは次回起動時に反映されます。\n内容はどちらの経路でも端末間で暗号化されます。")
+                Text("メッセージと通話の制御はHTTPSでリレーへ直接接続します。内容は端末間で暗号化され、リレーは復号できません。")
             }
         }
         .navigationTitle("ネットワーク")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func test() {
+        testing = true
+        result = nil
+        guard let transport = tor.readyTransport else {
+            testing = false
+            result = "接続できません。通信環境を確認してください。"
+            return
+        }
+        Task {
+            let ok = (try? await RelayClient(transport: transport).ping()) ?? false
+            await MainActor.run {
+                testing = false
+                result = ok
+                    ? "OK（リレーに接続できました）"
+                    : "接続できません。時間をおいて再試行してください。"
+            }
+        }
     }
 }
 

@@ -101,9 +101,9 @@ final class TorSession: ObservableObject {
 
     /// Default: direct HTTPS. `rm.useTor` opts into the high-anonymity Tor path
     /// (takes effect on the next launch).
-    var useTor: Bool {
-        UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false
-    }
+    /// Signal-style transport: always the direct HTTPS relay. Tor is no
+    /// longer offered (it was the main source of delivery failures).
+    var useTor: Bool { false }
 
     private var directTransport: DirectTransport? {
         guard !useTor, let url = Self.directRelayURL else { return nil }

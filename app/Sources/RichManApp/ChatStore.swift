@@ -482,7 +482,10 @@ final class ChatStore: ObservableObject {
             Task { await self?.pollOnce() }
         }
         socket.onHealthChange = { [weak self] healthy in
-            Task { @MainActor in self?.eventHealthy = healthy }
+            Task { @MainActor in
+                self?.eventHealthy = healthy
+                if healthy { await self?.flushOutbox() }
+            }
         }
         eventSocket = socket
     }
