@@ -385,7 +385,6 @@ struct RootView: View {
         profile.removeAvatar()
         TorSession.wipeStorage()
         PrivacyStorage.wipeCaches()
-        lock.lock()
         SecurityZoneStore.wipe()
         PrivacyStorage.prepare()
         clearLocalPreferences()
@@ -435,10 +434,9 @@ struct RootView: View {
             MediaStore.clearAll()
             PrivacyStorage.wipeCaches()
             PrivacyStorage.prepare()
-            // The PIN and emergency code are device protection, not account
-            // data: keep them and lock immediately so the recreated account
-            // never opens to the home screen.
-            lock.lock()
+            // Keep the PIN and emergency code (device protection), but do
+            // not immediately show the lock screen again: the recreated
+            // account opens normally and auto-lock applies later.
             SecurityZoneStore.wipe()
             clearLocalPreferences()
             savedName = name
@@ -466,10 +464,9 @@ struct RootView: View {
             MediaStore.clearAll()
             PrivacyStorage.wipeCaches()
             PrivacyStorage.prepare()
-            // The PIN and emergency code are device protection, not account
-            // data: keep them and lock immediately so the recreated account
-            // never opens to the home screen.
-            lock.lock()
+            // Keep the PIN and emergency code (device protection), but do
+            // not immediately show the lock screen again: the recreated
+            // account opens normally and auto-lock applies later.
             SecurityZoneStore.wipe()
             clearLocalPreferences()
             savedName = name
