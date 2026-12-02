@@ -81,7 +81,7 @@ struct SettingsView: View {
                     NavigationLink {
                         AboutSettingsView()
                     } label: {
-                        SettingsRow(icon: "info.circle", title: "このアプリ")
+                        SettingsRow(icon: "info.circle", title: "アプリ")
                     }
                     NavigationLink {
                         SupportSettingsView()
@@ -481,7 +481,7 @@ private struct AboutSettingsView: View {
                 Text("Tenki は広告・解析SDK・トラッカーを使用しません。")
             }
         }
-        .navigationTitle("このアプリ")
+        .navigationTitle("アプリ")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPolicy) {
             PrivacySheet()
