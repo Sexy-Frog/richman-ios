@@ -104,7 +104,12 @@ struct RootView: View {
             SecurityZoneStore.seedDebugZoneIfNeeded()
             #endif
             AppServices.shared.register(location: location)
-            location.startBackgroundTracking()
+            // Ask for Always only when a zone exists: the add-friend and
+            // onboarding screens must not be interrupted by a permission
+            // dialog that has nothing to do with what the user is doing.
+            if !SecurityZoneStore.zones.isEmpty {
+                location.startBackgroundTracking()
+            }
             location.startIfAuthorized()
             applySecurityZoneIfNeeded()
             // No-op in the mock build (TorSupport not linked). With an external

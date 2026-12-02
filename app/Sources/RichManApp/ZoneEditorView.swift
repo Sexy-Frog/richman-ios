@@ -601,6 +601,9 @@ struct ZoneEditorView: View {
                 action: action
             )
         )
+        // The zone is what needs background updates, so this is where the
+        // Always upgrade is requested.
+        location.startBackgroundTracking()
         dismiss()
     }
 }
