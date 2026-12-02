@@ -22,7 +22,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.1"
+    MARKETING_VERSION: "1.2"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
@@ -62,7 +62,7 @@ targets:
       path: Info-Crypto.plist
       properties:
         CFBundleDisplayName: Tenki
-        CFBundleShortVersionString: "1.1"
+        CFBundleShortVersionString: "1.2"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         # Export compliance: standard published encryption (libsignal/Signal
         # protocol, TLS, Tor) used for the app's own messaging qualifies for the
