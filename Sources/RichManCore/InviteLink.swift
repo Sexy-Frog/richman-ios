@@ -34,12 +34,20 @@ public enum InviteLink {
     }
 
     public static func appURL(for invite: String) -> URL? {
-        guard let qr = try? QRInvite.parse(invite) else { return nil }
+        if let qr = try? QRInvite.parse(invite),
+           !qr.t.isEmpty, !qr.k.isEmpty {
+            var components = URLComponents()
+            components.scheme = scheme
+            components.host = "r"
+            components.path = "/" + qr.t
+            components.fragment = qr.k
+            return components.url
+        }
+        // Legacy full-JSON invite.
         var components = URLComponents()
         components.scheme = scheme
-        components.host = "r"
-        components.path = "/" + qr.t
-        components.fragment = qr.k
+        components.host = "invite"
+        components.fragment = Base64URL.encode(Data(invite.utf8))
         return components.url
     }
 

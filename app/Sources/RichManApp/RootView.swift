@@ -383,7 +383,7 @@ struct RootView: View {
         profile.removeAvatar()
         TorSession.wipeStorage()
         PrivacyStorage.wipeCaches()
-        lock.reset()
+        lock.lock()
         SecurityZoneStore.wipe()
         PrivacyStorage.prepare()
         clearLocalPreferences()
@@ -398,7 +398,7 @@ struct RootView: View {
             "rm.onboarded", "rm.displayName", "rm.zoneWanted",
             "rm.preview", "rm.autoLockSeconds", "rm.retentionDays",
             "rm.shareLocation", "rm.wipeAfter",
-            "rm.lock.attempts", "rm.lock.pinLength", "rm.lock.duressLength",
+            "rm.lock.attempts",
             "rm.blocked", "rm.muted", "rm.hidden",
             "rm.duress.chats", "rm.duress.friends", "rm.duress.account",
             "rm.privacyTutorialSeen",
@@ -433,7 +433,10 @@ struct RootView: View {
             MediaStore.clearAll()
             PrivacyStorage.wipeCaches()
             PrivacyStorage.prepare()
-            lock.reset()
+            // The PIN and emergency code are device protection, not account
+            // data: keep them and lock immediately so the recreated account
+            // never opens to the home screen.
+            lock.lock()
             SecurityZoneStore.wipe()
             clearLocalPreferences()
             savedName = name
@@ -461,7 +464,10 @@ struct RootView: View {
             MediaStore.clearAll()
             PrivacyStorage.wipeCaches()
             PrivacyStorage.prepare()
-            lock.reset()
+            // The PIN and emergency code are device protection, not account
+            // data: keep them and lock immediately so the recreated account
+            // never opens to the home screen.
+            lock.lock()
             SecurityZoneStore.wipe()
             clearLocalPreferences()
             savedName = name

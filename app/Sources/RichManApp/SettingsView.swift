@@ -289,7 +289,7 @@ private struct SecuritySettingsView: View {
             Section {
                 Button { showPINChange = true } label: {
                     HStack {
-                        Text("パスコードを変更")
+                        Text(lock.hasPIN ? "パスコードを変更" : "パスコードを設定")
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
@@ -803,11 +803,13 @@ private struct ChangePINView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("現在の暗証番号") {
-                    SecureField("現在の暗証番号", text: $current)
-                        .keyboardType(.numberPad)
+                if lock.hasPIN {
+                    Section("現在の暗証番号") {
+                        SecureField("現在の暗証番号", text: $current)
+                            .keyboardType(.numberPad)
+                    }
                 }
-                Section("新しい暗証番号") {
+                Section(lock.hasPIN ? "新しい暗証番号" : "暗証番号") {
                     SecureField("新しい暗証番号", text: $next)
                         .keyboardType(.numberPad)
                     SecureField("もう一度入力", text: $confirm)
@@ -817,7 +819,7 @@ private struct ChangePINView: View {
                     Text(error).foregroundStyle(RM.error)
                 }
             }
-            .navigationTitle("パスコードを変更")
+            .navigationTitle(lock.hasPIN ? "パスコードを変更" : "パスコードを設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -832,7 +834,7 @@ private struct ChangePINView: View {
     }
 
     private func save() {
-        guard lock.check(current) else {
+        if lock.hasPIN, !lock.check(current) {
             error = "現在の暗証番号が違います"
             return
         }
