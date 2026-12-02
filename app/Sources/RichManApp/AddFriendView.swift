@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Photos
+import AVFoundation
 import PhotosUI
 import VisionKit
 import RichManCore
@@ -327,10 +328,25 @@ struct AddFriendView: View {
     }
 
     private func startScan() {
-        if DataScannerViewController.isSupported {
-            showScanner = true
-        } else {
+        guard DataScannerViewController.isSupported else {
             error = "この端末ではカメラのQR読み取りを利用できません。画像から読み取ってください。"
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .denied, .restricted:
+            error = "カメラが許可されていません。設定アプリで許可するか、画像から読み取ってください。"
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        showScanner = true
+                    } else {
+                        error = "カメラが許可されていません。画像から読み取ってください。"
+                    }
+                }
+            }
+        default:
+            showScanner = true
         }
     }
 

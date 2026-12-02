@@ -247,10 +247,20 @@ private struct PrivacyZoneSettingsView: View {
 
 private struct NotificationSettingsView: View {
     @AppStorage("rm.preview") private var previewInNotifications = false
+    @State private var permission: UNAuthorizationStatus = .notDetermined
 
     var body: some View {
         Form {
             Section {
+                LabeledContent("通知の許可", value: permissionText)
+                if permission == .denied {
+                    Button("設定アプリで通知を許可") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .font(.footnote.weight(.semibold))
+                }
                 Toggle("アプリ内の通知に本文を表示", isOn: $previewInNotifications)
             } footer: {
                 Text("アプリが動いている間のローカル通知に本文を表示します。アプリを閉じている時のAPNs通知は、内容をサーバーに送らない設計のため「新しいメッセージ」のみ表示されます。")
@@ -258,6 +268,20 @@ private struct NotificationSettingsView: View {
         }
         .navigationTitle("通知")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                DispatchQueue.main.async { permission = settings.authorizationStatus }
+            }
+        }
+    }
+
+    private var permissionText: String {
+        switch permission {
+        case .authorized, .provisional, .ephemeral: return "許可済み"
+        case .denied: return "拒否"
+        case .notDetermined: return "未設定"
+        @unknown default: return "不明"
+        }
     }
 }
 
