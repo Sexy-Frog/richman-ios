@@ -146,6 +146,21 @@ final class MapProxy: @unchecked Sendable {
         return URL(string: "http://localhost:\(port)/style.json")
     }
 
+    /// Drop the on-disk tile cache (visited areas are sensitive metadata).
+    func clearCache() {
+        lock.lock()
+        memory.removeAllObjects()
+        lock.unlock()
+        let fm = FileManager.default
+        if let items = try? fm.contentsOfDirectory(
+            at: cacheDirectory, includingPropertiesForKeys: nil
+        ) {
+            for item in items {
+                try? fm.removeItem(at: item)
+            }
+        }
+    }
+
     // MARK: accept / request
 
     private func acceptLoop(_ fd: Int32) {

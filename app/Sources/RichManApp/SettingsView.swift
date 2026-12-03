@@ -364,6 +364,23 @@ private struct SecuritySettingsView: View {
             }
 
             Section {
+                Button {
+                    PrivacyHygiene.scrub()
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("キャッシュを今すぐ消去")
+                            Text("地図タイル・サムネイル・共有用の一時ファイル")
+                                .font(.caption2)
+                                .foregroundStyle(RM.onSurfaceVariant)
+                        }
+                        Spacer()
+                        Image(systemName: "trash")
+                            .foregroundStyle(RM.onSurfaceVariant)
+                    }
+                }
+                .foregroundStyle(RM.onSurface)
+
                 Button { showPrivacyTutorial = true } label: {
                     HStack {
                         Text("プライバシーのヒント")

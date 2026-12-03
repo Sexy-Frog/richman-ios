@@ -96,6 +96,7 @@ struct RootView: View {
         .onAppear {
             // A call push may have started the process while the device was
             // locked; pick up the real identity/state now that it is unlocked.
+            PrivacyHygiene.scrub()
             _ = AppServices.shared.recoverAfterUnlock()
             AppServices.shared.auxLinkPending()
             if !savedName.isEmpty { store.displayName = savedName }
@@ -192,6 +193,7 @@ struct RootView: View {
                 registerPushIfPossible()
                 applySecurityZoneIfNeeded()
             case .background:
+                PrivacyHygiene.scrub()
                 location.enterBackground()
                 privacyCover = true
                 backgroundedAt = Date()
@@ -277,6 +279,7 @@ struct RootView: View {
             if scenePhase == .active { applySecurityZoneIfNeeded() }
         }
         .onChange(of: lock.locked) { _, locked in
+            if locked { PrivacyHygiene.scrub() }
             if locked {
                 store.suspendSensitiveState()
                 store.attachRelayFactory(nil)

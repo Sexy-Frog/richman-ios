@@ -89,6 +89,11 @@ enum MediaStore {
         return image
     }
 
+    /// Drop decoded images from memory without touching the sealed files.
+    static func clearImageCache() {
+        imageCache.removeAllObjects()
+    }
+
     static func remove(_ name: String) {
         imageCache.removeObject(forKey: name as NSString)
         try? FileManager.default.removeItem(
