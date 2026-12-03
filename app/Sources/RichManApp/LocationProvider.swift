@@ -48,6 +48,12 @@ final class LocationProvider: NSObject, ObservableObject, @preconcurrency CLLoca
         // Hide the blue background-location pill. iOS still shows the
         // status-bar arrow briefly when a fix is delivered.
         manager.showsBackgroundLocationIndicator = false
+        if authorization == .notDetermined {
+            // Ask for When-In-Use first; the Always upgrade follows as soon as
+            // that is granted (locationManagerDidChangeAuthorization).
+            manager.requestWhenInUseAuthorization()
+            return
+        }
         guard hasPermission else { return }
         if authorization == .authorizedWhenInUse {
             manager.requestAlwaysAuthorization()
