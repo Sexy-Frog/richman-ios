@@ -149,6 +149,7 @@ private struct PrivacyZoneSettingsView: View {
     @State private var editing: SecurityZone?
     @State private var creating = false
     @State private var showLocationPrimer = false
+    @State private var showAlwaysHint = false
 
     var body: some View {
         Form {
@@ -162,7 +163,23 @@ private struct PrivacyZoneSettingsView: View {
                     if location.authorization != .authorizedAlways {
                         Button("バックグラウンド更新を許可") {
                             location.startBackgroundTracking()
+                            // iOS stops showing the Always prompt after the
+                            // user chose "While Using" once; explain how to
+                            // change it in Settings instead of doing nothing.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                if location.authorization != .authorizedAlways {
+                                    showAlwaysHint = true
+                                }
+                            }
                         }
+                        Button("設定アプリで位置情報を開く") {
+                            if let url = URL(
+                                string: UIApplication.openSettingsURLString
+                            ) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .font(.footnote)
                     }
                 } else {
                     Button("位置情報を許可") { showLocationPrimer = true }
@@ -236,6 +253,16 @@ private struct PrivacyZoneSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showLocationPrimer) {
             LocationPrimer().environmentObject(location)
+        }
+        .alert("「常に許可」が必要です", isPresented: $showAlwaysHint) {
+            Button("設定を開く") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("iOSの仕様で、一度「使用中のみ」を選ぶとアプリから再確認できません。設定 → プライバシーとセキュリティ → 位置情報 → TENKI で「常に」に変更してください。")
         }
         .fullScreenCover(
             isPresented: $showZoneEditor,
