@@ -17,7 +17,6 @@ struct AddFriendView: View {
     @State private var myInvite = ""
     @State private var qr: UIImage?
     @State private var cardImage: UIImage?
-    @State private var shareFile: URL?
     @State private var expiresAt: Date?
     @State private var scanned = ""
     @State private var showScanner = false
@@ -170,12 +169,14 @@ struct AddFriendView: View {
             }
             .buttonStyle(.plain)
 
-            if let shareFile {
+            if let cardImage {
+                // Share the image itself so no temporary file exists while
+                // the share sheet is open (the cache scrub would delete it).
                 ShareLink(
-                    item: shareFile,
+                    item: Image(uiImage: cardImage),
                     preview: SharePreview(
                         "TENKI の招待",
-                        image: cardImage.map { Image(uiImage: $0) } ?? Image(systemName: "qrcode")
+                        image: Image(uiImage: cardImage)
                     )
                 ) {
                     actionLabel("共有", "square.and.arrow.up")
@@ -231,7 +232,6 @@ struct AddFriendView: View {
             myInvite = ""
             qr = nil
             cardImage = nil
-            shareFile = nil
         }
         error = nil
         info = nil
@@ -284,12 +284,8 @@ struct AddFriendView: View {
     private func renderCard(qr: UIImage) {
         guard let card = InviteCardRenderer.render(
             name: store.displayName, qr: qr
-        ), let png = card.pngData() else { return }
+        ) else { return }
         cardImage = card
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tenki-invite.png")
-        try? png.write(to: url, options: .atomic)
-        shareFile = url
     }
 
     private func saveCard() {
