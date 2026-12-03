@@ -148,6 +148,9 @@ final class ChatStore: ObservableObject {
     /// can still resolve the caller, decrypt its offer and send the answer.
     /// Messages are never kept.
     private var callContacts: [Contact] = []
+    /// Messages that arrived in the instant between locking and the poll
+    /// loop stopping. Replayed after the sealed state is restored.
+    private var pendingWhileLocked: [OpenedMessage] = []
     private var pendingCallRecords: [(peerId: String, body: String, ts: Date)] = []
 
     /// Drop decrypted chat state from memory when the app locks. The sealed
@@ -182,6 +185,7 @@ final class ChatStore: ObservableObject {
             blockedIds = Set(saved)
         }
         seedOfficialIfNeeded()
+        replayPendingWhileLocked()
         callContacts.removeAll()
         if !pendingCallRecords.isEmpty {
             for record in pendingCallRecords {
@@ -197,6 +201,17 @@ final class ChatStore: ObservableObject {
             }
             pendingCallRecords.removeAll()
             persistNow()
+        }
+    }
+
+    private func replayPendingWhileLocked() {
+        guard loaded, !pendingWhileLocked.isEmpty else { return }
+        let pending = pendingWhileLocked
+        pendingWhileLocked.removeAll()
+        Task { [weak self] in
+            for item in pending {
+                await self?.apply(item)
+            }
         }
     }
 
@@ -516,6 +531,12 @@ final class ChatStore: ObservableObject {
                     await self.pollFast(peer)
                     continue
                 }
+                if !self.loaded {
+                    // PIN-locked: leave messages on the relay instead of
+                    // applying them to an empty state and losing them.
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                }
                 await self.pollOnce()
                 let delay: UInt64
                 if self.activePeer != nil {
@@ -805,7 +826,10 @@ final class ChatStore: ObservableObject {
                 }
                 return
             default:
-                break
+                // Not a call: keep it for after the unlock instead of writing
+                // into the emptied state (which the reload would discard).
+                pendingWhileLocked.append(opened)
+                return
             }
         }
         if !contacts.contains(where: { $0.id == opened.senderId }) {
