@@ -1533,6 +1533,14 @@ final class ChatStore: ObservableObject {
               let box = try? Base64URL.decode(boxText), box.count == 32,
               let service = relayService(),
               let replyBox = ensureRecvBox(peerId) else {
+            // Offline / no live transport: keep the message as one dot and
+            // let the outbox retry instead of silently leaving it "sent".
+            if !markMid.isEmpty {
+                enqueueOutbox(
+                    peerId: peerId, payload: payload, markMid: markMid,
+                    silent: silent, voip: voip
+                )
+            }
             completion?()
             return
         }
@@ -1703,15 +1711,6 @@ final class ChatStore: ObservableObject {
         for member in groups[index].memberIds {
             transmit(json, to: member, markMid: "", silent: true)
         }
-    }
-
-    func markDelivered(_ peerId: String) {
-        guard var list = messagesByPeer[peerId] else { return }
-        for i in list.indices where list[i].mine && list[i].delivery == .sent {
-            list[i].delivery = .delivered
-        }
-        messagesByPeer[peerId] = list
-        scheduleSave()
     }
 
     func markMyMessagesRead(_ peerId: String) {

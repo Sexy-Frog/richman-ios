@@ -299,7 +299,6 @@ struct ChatView: View {
             }
         }
         .task {
-            store.markDelivered(contact.id)
             // The banner may have been tapped before the relay poll completed.
             // Pull this mailbox once now so the first frame is already current.
             await store.syncNow()
@@ -963,19 +962,37 @@ private struct MessageBubble: View {
     }
 
     @ViewBuilder
+    /// LINE-style delivery dots:
+    /// one hollow dot = not yet accepted by the relay,
+    /// two filled dots = sent, two primary dots = read.
     private var deliveryIcon: some View {
-        Group {
-            switch message.delivery {
-            case .sent:
-                Image(systemName: "checkmark")
-            case .delivered:
-                Image(systemName: "checkmark.circle")
-            case .read:
-                Image(systemName: "checkmark.circle.fill")
+        HStack(spacing: 1.5) {
+            if message.delivery == .sent {
+                Circle()
+                    .stroke(deliveryColor, lineWidth: 1)
+                    .frame(width: 5, height: 5)
+            } else {
+                Circle()
+                    .fill(deliveryColor)
+                    .frame(width: 5, height: 5)
+                Circle()
+                    .fill(deliveryColor)
+                    .frame(width: 5, height: 5)
             }
         }
-        .font(.system(size: 10))
-        .foregroundStyle(message.delivery == .read ? RM.primary : RM.onSurfaceVariant)
+        .accessibilityLabel(deliveryLabel)
+    }
+
+    private var deliveryColor: Color {
+        message.delivery == .read ? RM.primary : RM.onSurfaceVariant
+    }
+
+    private var deliveryLabel: String {
+        switch message.delivery {
+        case .sent: return "未送信"
+        case .delivered: return "送信済み"
+        case .read: return "既読"
+        }
     }
 }
 
