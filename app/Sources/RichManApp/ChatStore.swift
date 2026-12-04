@@ -530,6 +530,7 @@ final class ChatStore: ObservableObject {
     func stopEventChannel() {
         eventSocket?.stop()
         eventSocket = nil
+        eventHealthy = false
     }
 
     private func currentBoxList() -> [String] {
@@ -561,10 +562,14 @@ final class ChatStore: ObservableObject {
                 }
                 await self.pollOnce()
                 let delay: UInt64
+                // A socket that exists but has not reported healthy must not
+                // stretch the fallback to 3 s; that was visible as "the banner
+                // arrived, the message did not".
+                let socketLive = self.eventSocket != nil && self.eventHealthy
                 if self.activePeer != nil {
-                    delay = self.eventSocket != nil ? 1_000_000_000 : 500_000_000
+                    delay = socketLive ? 1_000_000_000 : 500_000_000
                 } else {
-                    delay = self.eventSocket != nil ? 3_000_000_000 : 1_000_000_000
+                    delay = socketLive ? 3_000_000_000 : 1_000_000_000
                 }
                 try? await Task.sleep(nanoseconds: delay)
             }
@@ -750,6 +755,22 @@ final class ChatStore: ObservableObject {
         saveAuxHistory()
     }
 #endif
+
+    /// Foreground/push refresh. Never polls while the sealed chat state is
+    /// closed (device locked): a background fetch would otherwise acknowledge
+    /// messages that cannot be persisted and then lose them on suspension.
+    func syncNow() async {
+        guard loaded, identityReady else { return }
+        // If a background pass is in flight, let it finish and run one more
+        // pass so the caller (notification tap / chat open) is never served
+        // an empty pre-poll snapshot.
+        var waited = 0
+        while polling && waited < 20 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            waited += 1
+        }
+        await pollOnce()
+    }
 
     /// One pass over every mailbox we own: per-contact receive boxes plus
     /// invite boxes that no scanner has claimed yet.
@@ -983,7 +1004,11 @@ final class ChatStore: ObservableObject {
             guard let ttl = try? JSONDecoder().decode(
                 TtlMessage.self, from: opened.payload
             ) else { return }
-            let seconds = Int(ttl.ms / 1000)
+            let raw = Int(ttl.ms / 1000)
+            let seconds = raw <= 0 ? 0 : min(
+                max(raw, TTLFormat.minSeconds),
+                TTLFormat.maxSeconds
+            )
             UserDefaults.standard.set(seconds, forKey: "rm.ttl.\(opened.senderId)")
             purgeExpired(opened.senderId)
             appendSystem(opened.senderId, text: ttlSystemLabel(seconds))
@@ -2205,13 +2230,14 @@ final class ChatStore: ObservableObject {
     }
 
     func setTTL(_ seconds: Int, for peerId: String) {
-        guard ttl(for: peerId) != seconds else { return }
-        UserDefaults.standard.set(seconds, forKey: "rm.ttl.\(peerId)")
+        let clamped = seconds <= 0 ? 0 : min(seconds, TTLFormat.maxSeconds)
+        guard ttl(for: peerId) != clamped else { return }
+        UserDefaults.standard.set(clamped, forKey: "rm.ttl.\(peerId)")
         purgeExpired(peerId)
-        appendSystem(peerId, text: ttlSystemLabel(seconds))
+        appendSystem(peerId, text: ttlSystemLabel(clamped))
         scheduleSave()
         // Keep both ends' expiry in step (Android sends `{"t":"ttl","ms":N}`).
-        if let json = try? TtlMessage(ms: Int64(seconds) * 1000).toPayloadJSON() {
+        if let json = try? TtlMessage(ms: Int64(clamped) * 1000).toPayloadJSON() {
             transmit(json, to: peerId, markMid: "", silent: true)
         }
     }
@@ -2266,14 +2292,9 @@ final class ChatStore: ObservableObject {
     }
 
     private func ttlSystemLabel(_ seconds: Int) -> String {
-        switch seconds {
-        case 0: return "消えるメッセージをオフにしました"
-        case 3600: return "消えるメッセージ: 1時間"
-        case 86_400: return "消えるメッセージ: 1日"
-        case 604_800: return "消えるメッセージ: 7日"
-        case 2_592_000: return "消えるメッセージ: 30日"
-        default: return "消えるメッセージ: \(seconds)秒"
-        }
+        seconds == 0
+            ? "消えるメッセージをオフにしました"
+            : "消えるメッセージ: \(TTLFormat.label(seconds))"
     }
 
     func purgeExpired(_ peerId: String) {
@@ -2293,7 +2314,8 @@ final class ChatStore: ObservableObject {
 
     /// Per-conversation disappearing timer for a group (local to this device).
     func setGroupTTL(_ seconds: Int, for groupId: String) {
-        UserDefaults.standard.set(seconds, forKey: "rm.ttl.\(groupId)")
+        let clamped = seconds <= 0 ? 0 : min(seconds, TTLFormat.maxSeconds)
+        UserDefaults.standard.set(clamped, forKey: "rm.ttl.\(groupId)")
         purgeExpiredGroup(groupId)
     }
 

@@ -94,7 +94,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
-        completionHandler(.noData)
+        // Content-free "new message" alert with content-available: fetch now
+        // instead of waiting for the next poll tick. The banner may already
+        // be on screen, so this is what removes the visible lag.
+        Task { @MainActor in
+            await AppServices.shared.store?.syncNow()
+            completionHandler(.newData)
+        }
     }
 
     func userNotificationCenter(
@@ -115,11 +121,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
-        guard let peer = response.notification.request.content
-            .userInfo["peer"] as? String else { return }
+        let peer = response.notification.request.content
+            .userInfo["peer"] as? String
         await MainActor.run {
-            NotificationCenter.default.post(name: .rmOpenChat, object: peer)
+            if let peer {
+                NotificationCenter.default.post(name: .rmOpenChat, object: peer)
+            }
         }
+        // APNs alerts are content-free, so the message may still be sitting on
+        // the relay when the banner is tapped. Fetch immediately in parallel
+        // with presenting the chat.
+        await AppServices.shared.store?.syncNow()
     }
 }
 

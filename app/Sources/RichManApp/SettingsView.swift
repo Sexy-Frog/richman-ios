@@ -331,6 +331,7 @@ private struct SecuritySettingsView: View {
     @State private var showPINChange = false
     @State private var showDuress = false
     @State private var showPrivacyTutorial = false
+    @State private var showCacheCleared = false
 
     var body: some View {
         Form {
@@ -393,6 +394,9 @@ private struct SecuritySettingsView: View {
             Section {
                 Button {
                     PrivacyHygiene.scrub()
+                    UINotificationFeedbackGenerator()
+                        .notificationOccurred(.success)
+                    showCacheCleared = true
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -424,6 +428,9 @@ private struct SecuritySettingsView: View {
         }
         .navigationTitle("セキュリティ")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("キャッシュを消去しました", isPresented: $showCacheCleared) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(isPresented: $showPINChange) {
             ChangePINView().environmentObject(lock)
         }

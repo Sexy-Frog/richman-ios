@@ -300,6 +300,9 @@ struct ChatView: View {
         }
         .task {
             store.markDelivered(contact.id)
+            // The banner may have been tapped before the relay poll completed.
+            // Pull this mailbox once now so the first frame is already current.
+            await store.syncNow()
             try? await Task.sleep(nanoseconds: 700_000_000)
             store.markMyMessagesRead(contact.id)
             while !Task.isCancelled {
@@ -600,12 +603,7 @@ struct ChatView: View {
     }
 
     private func ttlLabel(_ seconds: Int) -> String {
-        switch seconds {
-        case 3600: return "1時間"
-        case 86_400: return "1日"
-        case 604_800: return "7日"
-        default: return "オフ"
-        }
+        TTLFormat.label(seconds)
     }
 
     private func send() {
@@ -981,9 +979,28 @@ private struct MessageBubble: View {
     }
 }
 
+/// Human-readable label + the presets shown in the timer sheet.
+enum TTLFormat {
+    static let presets = [0, 3600, 86_400, 604_800, 2_592_000]
+    static let minSeconds = 60
+    static let maxSeconds = 31_536_000  // 365 days
+
+    static func label(_ seconds: Int) -> String {
+        guard seconds > 0 else { return "オフ" }
+        if seconds % 86_400 == 0 { return "\(seconds / 86_400)日" }
+        if seconds % 3600 == 0 { return "\(seconds / 3600)時間" }
+        if seconds % 60 == 0 { return "\(seconds / 60)分" }
+        return "\(seconds)秒"
+    }
+}
+
 struct TTLSheet: View {
     @Binding var seconds: Int
     @Environment(\.dismiss) private var dismiss
+
+    @State private var customValue = 1
+    @State private var customUnit = 3600
+    @State private var customError: String?
 
     var body: some View {
         NavigationStack {
@@ -994,10 +1011,43 @@ struct TTLSheet: View {
                         Text("1時間").tag(3600)
                         Text("1日").tag(86_400)
                         Text("7日").tag(604_800)
+                        Text("30日").tag(2_592_000)
+                        if !TTLFormat.presets.contains(seconds) {
+                            Text("カスタム（\(TTLFormat.label(seconds))）")
+                                .tag(seconds)
+                        }
                     }
                     .pickerStyle(.inline)
                 } footer: {
-                    Text("この端末の履歴に適用されます。送信側の自動削除は次の移植で有効になります。")
+                    Text("この端末の履歴に適用されます。1:1では相手にも同じタイマーが通知されます（グループはこの端末のみ）。")
+                }
+
+                Section {
+                    HStack(spacing: 10) {
+                        TextField("数", value: $customValue, format: .number)
+                            .keyboardType(.numberPad)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 76)
+                        Picker("単位", selection: $customUnit) {
+                            Text("分").tag(60)
+                            Text("時間").tag(3600)
+                            Text("日").tag(86_400)
+                        }
+                        .pickerStyle(.menu)
+                        Spacer()
+                        Button("適用") { applyCustom() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(customValue <= 0)
+                    }
+                    if let customError {
+                        Text(customError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("カスタム")
+                } footer: {
+                    Text("1分〜365日の範囲で指定できます。")
                 }
             }
             .navigationTitle("消えるメッセージ")
@@ -1007,7 +1057,34 @@ struct TTLSheet: View {
                     Button("完了") { dismiss() }
                 }
             }
+            .onAppear(perform: loadCustomFromCurrent)
         }
+    }
+
+    private func loadCustomFromCurrent() {
+        guard seconds > 0, !TTLFormat.presets.contains(seconds) else { return }
+        if seconds % 86_400 == 0 {
+            customUnit = 86_400
+            customValue = seconds / 86_400
+        } else if seconds % 3600 == 0 {
+            customUnit = 3600
+            customValue = seconds / 3600
+        } else {
+            customUnit = 60
+            customValue = max(1, seconds / 60)
+        }
+    }
+
+    private func applyCustom() {
+        let total = customValue * customUnit
+        guard total >= TTLFormat.minSeconds,
+              total <= TTLFormat.maxSeconds else {
+            customError = "1分〜365日の範囲で指定してください。"
+            return
+        }
+        customError = nil
+        seconds = total
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }
 

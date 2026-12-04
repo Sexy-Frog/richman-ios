@@ -326,12 +326,7 @@ struct GroupChatView: View {
     }
 
     private func ttlLabel(_ seconds: Int) -> String {
-        switch seconds {
-        case 3600: return "1時間"
-        case 86_400: return "1日"
-        case 604_800: return "7日"
-        default: return "オフ"
-        }
+        TTLFormat.label(seconds)
     }
 
     private func replyBar(_ message: ChatMessage) -> some View {
