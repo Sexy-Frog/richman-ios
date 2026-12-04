@@ -308,7 +308,7 @@ final class CallAudioEngine {
     /// Packet-loss concealment: when one or more frames never arrive, let
     /// Opus synthesize the missing cadence (or fade the last ADPCM frame).
     func conceal(count: Int = 1) {
-        let repeats = max(1, min(count, 4))
+        let repeats = max(1, min(count, 8))
         if codec == .opus {
             for _ in 0..<repeats {
                 if let pcm = opus?.conceal() { play(pcm) }
@@ -470,27 +470,31 @@ final class CallAudioEngine {
         let samples = UnsafeBufferPointer(
             start: channel, count: Int(output.frameLength)
         )
-        var chunks: [Data] = []
+        // Take the codec work out of the lock: Opus encoding on the capture
+        // thread must not block the playback path's queue bookkeeping.
         lock.lock()
         let isMuted = muted
         pending.append(contentsOf: samples)
+        var work: [[Int16]] = []
         while pending.count >= chunkSamples {
-            let chunk = Array(pending.prefix(chunkSamples))
+            work.append(Array(pending.prefix(chunkSamples)))
             pending.removeFirst(chunkSamples)
-            if !isMuted {
-                if codec == .opus, let encoded = opus?.encode(chunk) {
-                    batch.append(encoded)
-                    if batch.count >= batchFrames {
-                        chunks.append(Self.pack(batch))
-                        batch.removeAll(keepingCapacity: true)
-                    }
-                } else if codec == .adpcm {
-                    chunks.append(Adpcm.encode(chunk))
-                }
-            }
         }
         lock.unlock()
+        guard !isMuted, !work.isEmpty else { return }
 
+        var chunks: [Data] = []
+        for chunk in work {
+            if codec == .opus, let encoded = opus?.encode(chunk) {
+                batch.append(encoded)
+                if batch.count >= batchFrames {
+                    chunks.append(Self.pack(batch))
+                    batch.removeAll(keepingCapacity: true)
+                }
+            } else if codec == .adpcm {
+                chunks.append(Adpcm.encode(chunk))
+            }
+        }
         for chunk in chunks { onChunk?(chunk) }
     }
 }
