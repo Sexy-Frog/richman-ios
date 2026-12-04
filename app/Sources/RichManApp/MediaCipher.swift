@@ -46,7 +46,12 @@ enum MediaCipher {
     }
 
     private static func loadKey() -> SymmetricKey? {
-        if let data = loadKeyData() { return SymmetricKey(data: data) }
+        let found = loadKeyData()
+        if let data = found.data { return SymmetricKey(data: data) }
+        // A locked device (errSecInteractionNotAllowed) must never mint a new
+        // key: doing so would delete the real one and make every stored image
+        // permanently unreadable.
+        guard found.status == errSecItemNotFound else { return nil }
         let key = SymmetricKey(size: .bits256)
         let data = key.withUnsafeBytes { Data($0) }
         let query: [String: Any] = [
@@ -65,7 +70,7 @@ enum MediaCipher {
         return key
     }
 
-    private static func loadKeyData() -> Data? {
+    private static func loadKeyData() -> (data: Data?, status: OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -74,9 +79,9 @@ enum MediaCipher {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else {
-            return nil
-        }
-        return item as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess else { return (nil, status) }
+        guard let data = item as? Data else { return (nil, errSecParam) }
+        return (data, status)
     }
 }

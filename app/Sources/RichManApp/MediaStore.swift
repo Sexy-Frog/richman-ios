@@ -31,8 +31,20 @@ enum MediaStore {
         guard let jpeg = image.jpegData(compressionQuality: 0.85) else { return nil }
         guard jpeg.count <= maxFileBytes else { return nil }
         let name = UUID().uuidString + ".jpg"
+        let payload: Data
+        if let sealed = MediaCipher.seal(jpeg) {
+            payload = sealed
+        } else {
+            #if targetEnvironment(simulator)
+            payload = jpeg
+            #else
+            // Fail closed on device: never write a plaintext photo because
+            // the Keychain was momentarily unavailable.
+            return nil
+            #endif
+        }
         do {
-            try write(MediaCipher.seal(jpeg) ?? jpeg, named: name)
+            try write(payload, named: name)
             return name
         } catch {
             return nil
@@ -51,15 +63,30 @@ enum MediaStore {
         }
     }
 
-    /// Store decrypted media received from a peer. The name is reduced to its
-    /// last path component so a hostile `name` cannot escape the media dir.
+    /// Store decrypted media received from a peer. The on-disk name is a UUID
+    /// plus only the extension: the original filename is often the most
+    /// sensitive part (e.g. "給与明細_2026.pdf") and a container listing is
+    /// readable without the encryption key. The display name lives in the
+    /// sealed ChatMessage instead.
     static func saveFileData(_ data: Data, name: String) -> (name: String, size: Int)? {
         guard data.count <= maxFileBytes else { return nil }
-        let base = URL(fileURLWithPath: name).lastPathComponent
-        let safe = base.isEmpty ? "file" : base
-        let stored = UUID().uuidString + "-" + safe
+        let ext = URL(fileURLWithPath: name).pathExtension.lowercased()
+        let suffix = (1...8).contains(ext.count)
+            && ext.allSatisfy({ $0.isLetter || $0.isNumber })
+            ? "." + ext : ""
+        let stored = UUID().uuidString + suffix
+        let payload: Data
+        if let sealed = MediaCipher.seal(data) {
+            payload = sealed
+        } else {
+            #if targetEnvironment(simulator)
+            payload = data
+            #else
+            return nil
+            #endif
+        }
         do {
-            try write(MediaCipher.seal(data) ?? data, named: stored)
+            try write(payload, named: stored)
             return (stored, data.count)
         } catch {
             return nil
@@ -101,6 +128,26 @@ enum MediaStore {
         )
     }
 
+    /// Remove sealed files that no current message/avatar references. This
+    /// catches attachments orphaned by older builds, where deleting a message
+    /// did not delete its file.
+    static func prune(keeping names: Set<String>) {
+        imageCache.removeAllObjects()
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey]
+        ) else { return }
+        for item in items {
+            if item.lastPathComponent == "Exports" { continue }
+            let isDirectory = (try? item.resourceValues(
+                forKeys: [.isDirectoryKey]
+            ))?.isDirectory ?? false
+            if isDirectory { continue }
+            if !names.contains(item.lastPathComponent) {
+                try? FileManager.default.removeItem(at: item)
+            }
+        }
+    }
+
     static func clearAll() {
         imageCache.removeAllObjects()
         guard let items = try? FileManager.default.contentsOfDirectory(
@@ -118,12 +165,15 @@ enum MediaStore {
     /// For sealed files, decrypt into `Exports/` (excluded from backup) so
     /// ShareLink/Quick Look receives a normal file. Plaintext/demo files are
     /// returned directly.
-    static func fileURL(named name: String) -> URL {
+    static func fileURL(named name: String, displayName: String? = nil) -> URL {
         let url = directory.appendingPathComponent(name)
         guard let raw = try? Data(contentsOf: url),
               MediaCipher.isSealed(raw) else { return url }
         guard let plain = MediaCipher.open(raw) else { return url }
-        let out = exportsDirectory.appendingPathComponent(name)
+        let requested = URL(fileURLWithPath: displayName ?? name).lastPathComponent
+        let safe = requested.isEmpty || requested == "." || requested == ".."
+            ? name : requested
+        let out = exportsDirectory.appendingPathComponent(safe)
         try? plain.write(to: out, options: [.atomic, .completeFileProtection])
         PrivacyStorage.excludeFromBackup(out)
         return out
@@ -169,8 +219,18 @@ enum MediaStore {
             )
         }
         guard let data = image.jpegData(compressionQuality: 0.9) else { return nil }
+        let payload: Data
+        if let sealed = MediaCipher.seal(data) {
+            payload = sealed
+        } else {
+            #if targetEnvironment(simulator)
+            payload = data
+            #else
+            return nil
+            #endif
+        }
         do {
-            try write(MediaCipher.seal(data) ?? data, named: name)
+            try write(payload, named: name)
             return name
         } catch {
             return nil

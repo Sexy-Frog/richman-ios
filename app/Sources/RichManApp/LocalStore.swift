@@ -55,10 +55,24 @@ enum LocalStore {
         guard fileExists else { return .empty }
         let key = loadKey()
         if let data = key.data {
-            // Call wakeups read this file while the device is locked.
+            // A call wakeup may run while the device is locked; the key is
+            // unlocked-only, so this path only succeeds after the user unlocks.
             applyProtection()
-            guard let sealed = try? Data(contentsOf: fileURL),
-                  sealed.count > 1 + 12 + 16,
+            // A lock can land between reading the key and reading the file.
+            // Never treat that permission error as an empty store: doing so
+            // would let the next save overwrite the real history.
+            let sealed: Data
+            do {
+                sealed = try Data(contentsOf: fileURL)
+            } catch {
+                let ns = error as NSError
+                if ns.code == NSFileReadNoPermissionError
+                    || (ns.domain == NSPOSIXErrorDomain && ns.code == EPERM) {
+                    return .unavailable
+                }
+                return .empty
+            }
+            guard sealed.count > 1 + 12 + 16,
                   sealed.first == version,
                   let box = try? AES.GCM.SealedBox(combined: sealed.dropFirst()),
                   let plain = try? AES.GCM.open(
@@ -66,7 +80,7 @@ enum LocalStore {
                   ),
                   let state = try? JSONDecoder().decode(State.self, from: plain)
             else {
-                // Readable key but unreadable ciphertext: start fresh rather
+                // Genuinely corrupt/foreign ciphertext: start fresh rather
                 // than blocking the app forever.
                 return .empty
             }
@@ -85,7 +99,7 @@ enum LocalStore {
     private static func applyProtection() {
         #if os(iOS)
         try? FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            [.protectionKey: FileProtectionType.complete],
             ofItemAtPath: fileURL.path
         )
         #endif
@@ -116,7 +130,7 @@ enum LocalStore {
         #if os(iOS)
         try? out.write(
             to: fileURL,
-            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            options: [.atomic, .completeFileProtection]
         )
         #else
         try? out.write(to: fileURL, options: [.atomic])
@@ -135,10 +149,13 @@ enum LocalStore {
 
     // MARK: keychain
 
-    /// Readable after the first unlock since boot so an incoming call can be
-    /// processed (and answered) while the device is locked. Never leaves it.
+    /// Only readable while the device is actually unlocked. A Cellebrite-style
+    /// AFU extraction (after first unlock, device now locked) cannot read the
+    /// key, so the sealed history stays ciphertext. Calls that arrive while the
+    /// device is locked still ring through CallKit; chat state is reloaded on
+    /// the next unlock.
     private static let accessibility =
-        kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        kSecAttrAccessibleWhenUnlockedThisDeviceOnly
 
     private static func loadKey() -> (data: Data?, status: OSStatus) {
         let query: [String: Any] = [

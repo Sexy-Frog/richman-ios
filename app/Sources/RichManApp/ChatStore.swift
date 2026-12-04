@@ -110,6 +110,7 @@ final class ChatStore: ObservableObject {
         seedOfficialIfNeeded()
         let stored = UserDefaults.standard.object(forKey: "rm.retentionDays") as? Int
         purgeOldMessages(days: stored ?? 30)
+        pruneOrphanMedia()
         #if DEBUG
         auxHistory = Self.loadAuxHistory()
         if let pending = UserDefaults.standard.dictionary(
@@ -288,6 +289,26 @@ final class ChatStore: ObservableObject {
            let saved = UserDefaults.standard.stringArray(forKey: blockedKey) {
             blockedIds = Set(saved)
         }
+        // The OS may have locked while messages/call records were arriving.
+        // They were buffered in memory because the sealed store was closed;
+        // merge them now that the key is readable again.
+        replayPendingWhileLocked()
+        if !pendingCallRecords.isEmpty {
+            for record in pendingCallRecords {
+                messagesByPeer[record.peerId, default: []].append(
+                    ChatMessage(
+                        id: UUID().uuidString,
+                        body: record.body,
+                        mine: false,
+                        ts: record.ts,
+                        system: true
+                    )
+                )
+            }
+            pendingCallRecords.removeAll()
+            persistNow()
+        }
+        callContacts.removeAll()
         return true
     }
 
@@ -1162,6 +1183,13 @@ final class ChatStore: ObservableObject {
             } else {
                 // A member may only delete their own messages.
                 let ids = Set(deletion.ids)
+                let removed = groupMessages[deletion.gid]?.filter { message in
+                    guard ids.contains(message.id)
+                            || (message.remoteId.map(ids.contains) ?? false)
+                    else { return false }
+                    return message.senderId == opened.senderId
+                } ?? []
+                discardMedia(removed)
                 groupMessages[deletion.gid]?.removeAll { message in
                     guard ids.contains(message.id)
                             || (message.remoteId.map(ids.contains) ?? false)
@@ -1186,10 +1214,15 @@ final class ChatStore: ObservableObject {
             guard let del = try? JSONDecoder().decode(DeleteMessage.self, from: opened.payload) else {
                 return
             }
+            let removed = messagesByPeer[opened.senderId]?.filter { message in
+                del.ids.contains(message.id)
+                    || (message.remoteId.map(del.ids.contains) ?? false)
+            } ?? []
             messagesByPeer[opened.senderId]?.removeAll { message in
                 del.ids.contains(message.id)
                     || (message.remoteId.map(del.ids.contains) ?? false)
             }
+            discardMedia(removed)
         default:
             break
         }
@@ -1367,6 +1400,7 @@ final class ChatStore: ObservableObject {
 
     /// Delete the conversation but keep the contact (Android "トークを削除").
     func clearChat(_ peerId: String) {
+        discardMedia(messagesByPeer[peerId] ?? [])
         messagesByPeer[peerId] = []
         if let index = contacts.firstIndex(where: { $0.id == peerId }) {
             contacts[index].lastMessage = ""
@@ -1664,9 +1698,41 @@ final class ChatStore: ObservableObject {
 
     // MARK: message deletion
 
+    /// Drop the sealed attachment belonging to a message that is leaving local
+    /// storage. Without this, "delete" and disappearing messages removed the
+    /// row but left the image/file readable in Application Support.
+    private func discardMedia<S: Sequence>(_ messages: S)
+    where S.Element == ChatMessage {
+        for message in messages {
+            if let name = message.mediaName { MediaStore.remove(name) }
+        }
+    }
+
+    /// Delete attachment files that are no longer referenced. Legacy builds
+    /// left images/files behind after a delete or TTL expiry.
+    private func pruneOrphanMedia() {
+        guard loaded else { return }
+        var keep = Set<String>()
+        for list in messagesByPeer.values {
+            for message in list {
+                if let name = message.mediaName { keep.insert(name) }
+            }
+        }
+        for list in groupMessages.values {
+            for message in list {
+                if let name = message.mediaName { keep.insert(name) }
+            }
+        }
+        for contact in contacts {
+            if let name = contact.avatarFile { keep.insert(name) }
+        }
+        MediaStore.prune(keeping: keep)
+    }
+
     /// Delete locally; for my own message the peer can be told to delete its
     /// copy too (`{"t":"del","ids":[mid]}`).
     func deleteMessage(_ message: ChatMessage, in peerId: String, everyone: Bool) {
+        discardMedia([message])
         messagesByPeer[peerId]?.removeAll { $0.id == message.id }
         if let i = contacts.firstIndex(where: { $0.id == peerId }) {
             contacts[i].lastMessage = Self.previewText(of: messagesByPeer[peerId]?.last)
@@ -1840,6 +1906,7 @@ final class ChatStore: ObservableObject {
         in groupId: String,
         everyone: Bool = false
     ) {
+        discardMedia([message])
         groupMessages[groupId]?.removeAll { $0.id == message.id }
         if everyone, message.mine, let group = group(groupId) {
             let payload = GroupDeleteMessage(
@@ -1942,6 +2009,8 @@ final class ChatStore: ObservableObject {
         if persistenceEnabled, !loaded {
             guard var state = LocalStore.loadState() else { return }
             let keep = state.contacts.first { $0.official }?.id
+            discardMedia(state.messages.filter { $0.key != keep }.values.flatMap { $0 })
+            discardMedia(state.groupMessages.values.flatMap { $0 })
             state.messages = state.messages.filter { $0.key == keep }
             state.groupMessages.removeAll()
             for i in state.contacts.indices {
@@ -1953,6 +2022,8 @@ final class ChatStore: ObservableObject {
             return
         }
         let keep = contacts.first { $0.official }?.id
+        discardMedia(messagesByPeer.filter { $0.key != keep }.values.flatMap { $0 })
+        discardMedia(groupMessages.values.flatMap { $0 })
         messagesByPeer = messagesByPeer.filter { $0.key == keep }
         pendingCallRecords.removeAll()
         groupMessages.removeAll()
@@ -1986,6 +2057,8 @@ final class ChatStore: ObservableObject {
             return
         }
         let keep = contacts.first { $0.official }?.id
+        discardMedia(messagesByPeer.filter { $0.key != keep }.values.flatMap { $0 })
+        discardMedia(groupMessages.values.flatMap { $0 })
         contacts.removeAll { !$0.official }
         callContacts.removeAll()
         pendingCallRecords.removeAll()
@@ -2002,6 +2075,7 @@ final class ChatStore: ObservableObject {
 
     func removeContact(_ peerId: String) {
         guard !(contacts.first { $0.id == peerId }?.official ?? false) else { return }
+        discardMedia(messagesByPeer[peerId] ?? [])
         contacts.removeAll { $0.id == peerId }
         callContacts.removeAll { $0.id == peerId }
         pendingCallRecords.removeAll { $0.peerId == peerId }
@@ -2206,6 +2280,7 @@ final class ChatStore: ObservableObject {
         let cutoff = Date().addingTimeInterval(-Double(seconds))
         let kept = list.filter { $0.ts > cutoff }
         if kept.count != list.count {
+            discardMedia(list.filter { $0.ts <= cutoff })
             messagesByPeer[peerId] = kept
             if let i = contacts.firstIndex(where: { $0.id == peerId }) {
                 contacts[i].lastMessage = Self.previewText(of: kept.last)
@@ -2236,6 +2311,7 @@ final class ChatStore: ObservableObject {
         let cutoff = Date().addingTimeInterval(-Double(seconds))
         let kept = list.filter { $0.ts > cutoff }
         if kept.count != list.count {
+            discardMedia(list.filter { $0.ts <= cutoff })
             groupMessages[groupId] = kept
             scheduleSave()
         }
@@ -2245,6 +2321,8 @@ final class ChatStore: ObservableObject {
     func purgeOldMessages(days: Int) {
         guard days > 0 else { return }
         let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
+        discardMedia(messagesByPeer.values.flatMap { $0.filter { $0.ts <= cutoff } })
+        discardMedia(groupMessages.values.flatMap { $0.filter { $0.ts <= cutoff } })
         messagesByPeer = messagesByPeer.mapValues { $0.filter { $0.ts > cutoff } }
         groupMessages = groupMessages.mapValues { $0.filter { $0.ts > cutoff } }
         for i in contacts.indices {
@@ -2297,7 +2375,7 @@ final class ChatStore: ObservableObject {
         let mid = UUID().uuidString
         messagesByPeer[peerId, default: []].append(
             ChatMessage(
-                id: mid, body: saved.name, mine: true, ts: Date(),
+                id: mid, body: url.lastPathComponent, mine: true, ts: Date(),
                 kind: .file, mediaName: saved.name, fileSize: saved.size
             )
         )
@@ -2387,7 +2465,7 @@ final class ChatStore: ObservableObject {
         }
         appendIncomingMedia(
             peerId, kind: kind, name: savedName,
-            size: savedSize, remoteId: remoteId
+            displayName: fileName, size: savedSize, remoteId: remoteId
         )
     }
 
@@ -2395,14 +2473,16 @@ final class ChatStore: ObservableObject {
         _ peerId: String,
         kind: ChatMessage.Kind,
         name: String,
+        displayName: String?,
         size: Int,
         remoteId: String?
     ) {
         guard !isBlocked(peerId) else { return }
+        let shown = displayName.flatMap { $0.isEmpty ? nil : $0 } ?? name
         messagesByPeer[peerId, default: []].append(
             ChatMessage(
                 id: UUID().uuidString,
-                body: kind == .file ? name : "",
+                body: kind == .file ? shown : "",
                 mine: false,
                 ts: Date(),
                 kind: kind,
@@ -2659,6 +2739,7 @@ final class ChatStore: ObservableObject {
     }
 
     private func removeGroupLocally(_ id: String) {
+        discardMedia(groupMessages[id] ?? [])
         groups.removeAll { $0.id == id }
         groupMessages.removeValue(forKey: id)
         scheduleSave()

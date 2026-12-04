@@ -28,6 +28,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 _ = AppServices.shared.recoverAfterUnlock()
             }
         }
+        // The OS is about to lock: drop decrypted chat state from memory and
+        // scrub caches/notification previews. The sealed file itself uses
+        // unlocked-only protection, so an AFU extraction cannot read it.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                AppServices.shared.store?.suspendSensitiveState()
+                PrivacyHygiene.scrub()
+            }
+        }
         // CoreLocation can relaunch the app after a background update; answer
         // a queued request right away.
         if launchOptions?[.location] != nil {

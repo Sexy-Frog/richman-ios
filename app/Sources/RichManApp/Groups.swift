@@ -608,7 +608,9 @@ private struct GroupBubble: View {
             }
         }
         if let name = message.mediaName {
-            ShareLink(item: MediaStore.fileURL(named: name)) {
+            ShareLink(item: MediaStore.fileURL(
+                named: name, displayName: message.body
+            )) {
                 body
             }
         } else {

@@ -275,7 +275,16 @@ final class MapProxy: @unchecked Sendable {
 
     private func store(_ data: Data, for subpath: String) {
         memory.setObject(data as NSData, forKey: subpath as NSString)
+        #if os(iOS)
+        // Tiles reveal where the user looked. Keep them unreadable once the
+        // device is locked; the cache is also emptied on background/lock.
+        try? data.write(
+            to: cacheURL(for: subpath),
+            options: [.atomic, .completeFileProtection]
+        )
+        #else
         try? data.write(to: cacheURL(for: subpath), options: .atomic)
+        #endif
     }
 
     private func cacheURL(for subpath: String) -> URL {

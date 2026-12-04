@@ -22,15 +22,32 @@ final class ProfileStore: ObservableObject {
         let resized = Self.resized(image, maxSide: 512)
         guard let data = resized.jpegData(compressionQuality: 0.85) else { return }
         do {
-            try data.write(
+            // A profile photo is personal data: never leave it as a plain JPEG
+            // in the container. MediaCipher's key is unlocked-only.
+            let payload: Data
+            if let sealed = MediaCipher.seal(data) {
+                payload = sealed
+            } else {
+                #if targetEnvironment(simulator)
+                payload = data
+                #else
+                return
+                #endif
+            }
+            try payload.write(
                 to: fileURL,
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                options: [.atomic, .completeFileProtection]
             )
+            PrivacyStorage.excludeFromBackup(fileURL)
             avatar = UIImage(data: data)
         } catch {
             // Keep the previous icon if the write fails.
         }
     }
+
+    /// The Keychain key is unlocked-only, so a launch from a locked state
+    /// starts with no avatar. Re-read it when the device becomes usable.
+    func reload() { load() }
 
     func removeAvatar() {
         try? FileManager.default.removeItem(at: fileURL)
@@ -38,8 +55,15 @@ final class ProfileStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        guard let raw = try? Data(contentsOf: fileURL) else { return }
+        let data = MediaCipher.isSealed(raw) ? MediaCipher.open(raw) : raw
+        guard let data else { return }
         avatar = UIImage(data: data)
+        // One-time migration for avatars written by older plaintext builds.
+        if !MediaCipher.isSealed(raw), let sealed = MediaCipher.seal(data) {
+            try? sealed.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            PrivacyStorage.excludeFromBackup(fileURL)
+        }
     }
 
     private static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {

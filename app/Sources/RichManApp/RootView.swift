@@ -93,6 +93,15 @@ struct RootView: View {
         ) { _ in
             wipeLocalData()
         }
+        // Raise the cover on the earliest lifecycle signal so the system's
+        // app-switcher snapshot cannot catch a rendered conversation.
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: UIApplication.willResignActiveNotification
+            )
+        ) { _ in
+            privacyCover = true
+        }
         .onAppear {
             // A call push may have started the process while the device was
             // locked; pick up the real identity/state now that it is unlocked.
@@ -170,6 +179,7 @@ struct RootView: View {
             switch phase {
             case .active:
                 privacyCover = false
+                profile.reload()
                 location.enterForeground()
                 if let at = backgroundedAt, autoLockSeconds > 0,
                    Date().timeIntervalSince(at) >= Double(autoLockSeconds) {
