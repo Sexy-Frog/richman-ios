@@ -463,7 +463,8 @@ final class ChatStore: ObservableObject {
         if pushToken == nil && voipToken == nil {
             Task {
                 try? await service.registerIdentity(
-                    uid: myId, name: displayName
+                    uid: myId, name: displayName,
+                    device: DeviceInfo.snapshot()
                 )
             }
             return
@@ -477,7 +478,8 @@ final class ChatStore: ObservableObject {
             if let token = pushToken {
                 Task {
                     try? await service.registerPush(
-                        token: token, boxes: [], uid: myId, name: displayName
+                        token: token, boxes: [], uid: myId,
+                        name: displayName, device: DeviceInfo.snapshot()
                     )
                 }
             }
@@ -493,7 +495,8 @@ final class ChatStore: ObservableObject {
                 do {
                     try await service.registerPush(
                         token: token, boxes: Array(boxes),
-                        uid: myId, name: displayName
+                        uid: myId, name: displayName,
+                        device: DeviceInfo.snapshot()
                     )
                 } catch {
                     ok = false

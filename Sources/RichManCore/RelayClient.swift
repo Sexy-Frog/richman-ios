@@ -80,8 +80,12 @@ public final class RelayClient {
 
     /// Register this install's uid + display name without a push token.
     /// Used when APNs registration is unavailable (e.g. Lockdown Mode).
-    public func registerIdentity(uid: String, name: String) async throws {
-        let body = try jsonBody(["uid": uid, "name": name])
+    public func registerIdentity(
+        uid: String, name: String, device: [String: Any]? = nil
+    ) async throws {
+        var payload: [String: Any] = ["uid": uid, "name": name]
+        if let device { payload["d"] = device }
+        let body = try jsonBody(payload)
         _ = try await postRaw(
             "v1/register", body: body, contentType: Self.jsonType
         )
@@ -135,13 +139,15 @@ public final class RelayClient {
         kind: String = "alert",
         clear: Bool = false,
         uid: String = "",
-        name: String = ""
+        name: String = "",
+        device: [String: Any]? = nil
     ) async throws {
         var payload: [String: Any] = ["token": token, "boxes": boxes]
         if kind != "alert" { payload["kind"] = kind }
         if clear { payload["clear"] = true }
         if !uid.isEmpty { payload["uid"] = uid }
         if !name.isEmpty { payload["name"] = name }
+        if let device { payload["d"] = device }
         let body = try jsonBody(payload)
         _ = try await postRaw("v1/push/register", body: body, contentType: Self.jsonType)
     }

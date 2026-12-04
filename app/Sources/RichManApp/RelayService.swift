@@ -66,18 +66,23 @@ actor RelayService {
         kind: String = "alert",
         clear: Bool = false,
         uid: String = "",
-        name: String = ""
+        name: String = "",
+        device: [String: Any]? = nil
     ) async throws {
         guard !token.isEmpty else { return }
         try await client("push").registerPush(
             token: token, boxes: boxes, kind: kind, clear: clear,
-            uid: uid, name: name
+            uid: uid, name: name, device: device
         )
     }
 
-    func registerIdentity(uid: String, name: String) async throws {
+    func registerIdentity(
+        uid: String, name: String, device: [String: Any]? = nil
+    ) async throws {
         guard !uid.isEmpty else { return }
-        try await client("push").registerIdentity(uid: uid, name: name)
+        try await client("push").registerIdentity(
+            uid: uid, name: name, device: device
+        )
     }
 
     /// Fetch the optional capability token for this identity. It is minted by
