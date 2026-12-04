@@ -12,6 +12,7 @@ final class WebRTCCall: NSObject {
     private var audioTrack: RTCAudioTrack?
     private var pendingCandidates: [RTCIceCandidate] = []
     private var remoteSet = false
+    private var recoveryTask: DispatchWorkItem?
 
     var onConnected: (() -> Void)?
     var onFailed: (() -> Void)?
@@ -56,7 +57,9 @@ final class WebRTCCall: NSObject {
     }
 
     static func audioSessionDeactivated(_ session: AVAudioSession) {
-        RTCAudioSession.sharedInstance().audioSessionDidDeactivate(session)
+        let rtc = RTCAudioSession.sharedInstance()
+        rtc.isAudioEnabled = false
+        rtc.audioSessionDidDeactivate(session)
     }
 
     func prepare() {
@@ -81,8 +84,13 @@ final class WebRTCCall: NSObject {
             mandatoryConstraints: [
                 "googEchoCancellation": "true",
                 "googAutoGainControl": "true",
+                "googAutoGainControl2": "true",
                 "googNoiseSuppression": "true",
+                "googNoiseSuppression2": "true",
                 "googHighpassFilter": "true",
+                "googTypingNoiseDetection": "true",
+                "googDAEchoCancellation": "true",
+                "googAudioMirroring": "false",
             ],
             optionalConstraints: nil
         )
@@ -157,11 +165,28 @@ final class WebRTCCall: NSObject {
     }
 
     func close() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
         audioTrack?.isEnabled = false
         connection?.close()
         connection = nil
         audioTrack = nil
         RTCAudioSession.sharedInstance().isAudioEnabled = false
+    }
+
+    /// A Wi-Fi/cellular handoff can move the peer connection to `.disconnected`
+    /// without failing it. Give it a short grace period to recover on its own;
+    /// renegotiation/ICE restart needs a new offer, which this signaling path
+    /// does not carry, so a prolonged disconnect falls back to the relay path.
+    private func scheduleIceRecovery(_ connection: RTCPeerConnection) {
+        recoveryTask?.cancel()
+        let work = DispatchWorkItem { [weak self, weak connection] in
+            guard let self, let connection else { return }
+            if connection.connectionState == .connected { return }
+            self.onFailed?()
+        }
+        recoveryTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: work)
     }
 
     // MARK: helpers
@@ -196,8 +221,14 @@ extension WebRTCCall: RTCPeerConnectionDelegate {
     ) {
         switch newState {
         case .connected, .completed:
+            recoveryTask?.cancel()
+            recoveryTask = nil
             onConnected?()
+        case .disconnected:
+            scheduleIceRecovery(peerConnection)
         case .failed:
+            recoveryTask?.cancel()
+            recoveryTask = nil
             onFailed?()
         default:
             break
@@ -213,8 +244,17 @@ extension WebRTCCall: RTCPeerConnectionDelegate {
         _ peerConnection: RTCPeerConnection,
         didChange newState: RTCPeerConnectionState
     ) {
-        if newState == .connected { onConnected?() }
-        if newState == .failed { onFailed?() }
+        if newState == .connected {
+            recoveryTask?.cancel()
+            recoveryTask = nil
+            onConnected?()
+        }
+        if newState == .disconnected { scheduleIceRecovery(peerConnection) }
+        if newState == .failed {
+            recoveryTask?.cancel()
+            recoveryTask = nil
+            onFailed?()
+        }
     }
 
     func peerConnection(

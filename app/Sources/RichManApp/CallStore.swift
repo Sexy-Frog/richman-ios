@@ -47,6 +47,7 @@ final class CallStore: ObservableObject {
     private let pathMonitor = NWPathMonitor()
     private var pathSatisfied = true
     private var monitoring = false
+    private var routeObserver: NSObjectProtocol?
     /// Reorder buffer: relay/Tor can deliver audio packets out of order, and
     /// retries can duplicate them. Play in sequence and skip a lost packet
     /// after a short wait.
@@ -342,13 +343,20 @@ final class CallStore: ObservableObject {
             playAudio(data, batched: packet.m == 1)
             return
         }
-        if seq < expected { return }          // duplicate or too late
+        if seq < expected {                     // duplicate or too late
+            audio?.noteNetworkStress()
+            return
+        }
         if seq == expected {
+            audio?.noteStablePacket()
             playAudio(data, batched: packet.m == 1)
             audioExpected = expected + 1
             drainAudioBuffer()
             return
         }
+        // A gap: grow the jitter target and wait only briefly for the missing
+        // packet before concealing and moving on.
+        audio?.noteNetworkStress()
         guard audioBuffered.count < 8 else { return }
         audioBuffered[seq] = data
         scheduleGapFlush()
@@ -378,15 +386,19 @@ final class CallStore: ObservableObject {
         if !audioBuffered.isEmpty { scheduleGapFlush() }
     }
 
-    /// A lost packet must not stall the stream: after 250 ms skip the gap and
-    /// play the oldest buffered packet.
+    /// A lost packet must not stall the stream. 120 ms is enough for ordinary
+    /// reordering on LTE/Wi-Fi; waiting 400 ms (the old value) was audible as a
+    /// hole in the conversation.
     private func scheduleGapFlush() {
         audioGapTask?.cancel()
         audioGapTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 400_000_000)
+            try? await Task.sleep(nanoseconds: 120_000_000)
             guard let self, !Task.isCancelled else { return }
-            guard let next = self.audioBuffered.keys.min() else { return }
-            self.audio?.conceal()
+            guard let expected = self.audioExpected,
+                  let next = self.audioBuffered.keys.min() else { return }
+            let missing = max(1, min(Int(next - expected), 4))
+            let perPacket = self.audio?.framesPerPacket ?? 1
+            self.audio?.conceal(count: missing * perPacket)
             self.audioExpected = next
             self.drainAudioBuffer()
         }
@@ -464,7 +476,10 @@ final class CallStore: ObservableObject {
     private func scheduleRTCFallback() {
         rtcFallback?.cancel()
         rtcFallback = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            // Give ICE/TURN a little more time than before; falling back to
+            // the relay path while WebRTC was about to connect made calls
+            // sound worse for no reason.
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard let self, !Task.isCancelled, !self.usingRTC else { return }
             self.fallbackToRelay()
         }
@@ -476,7 +491,9 @@ final class CallStore: ObservableObject {
         rtcFallback?.cancel()
         rtcFallback = nil
         connectionNote = nil
-        audio?.stop()
+        // Keep the CallKit/WebRTC audio session active; only tear down the
+        // relay player/engine.
+        audio?.stop(deactivateSession: false)
         audio = nil
     }
 
@@ -542,12 +559,12 @@ final class CallStore: ObservableObject {
 
     private func sendAudio(_ data: Data) {
         guard phase == .active, !usingRTC, !callId.isEmpty else { return }
-        // Three 100 ms packets in flight (~300 ms) is the ceiling; beyond that,
-        // stale frames would only add delay.
-        guard audioInFlight < 4, let send = sendPayload else { return }
+        // With 40 ms packets, three in flight is ~120 ms of queue. Anything
+        // deeper only adds mouth-to-ear delay; drop the fresh frame instead.
+        guard audioInFlight < 3, let send = sendPayload else { return }
         let packet = CallAudio(
             id: callId, peer: peerId, seq: seq, d: Base64URL.encode(data),
-            m: negotiatedCodec == .opus ? 1 : nil
+            m: audio?.isBatched == true ? 1 : nil
         )
         seq += 1
         guard let json = try? packet.toPayloadJSON() else { return }
@@ -627,10 +644,23 @@ final class CallStore: ObservableObject {
                 self.pathSatisfied = ok
                 self.audioExpected = nil
                 self.audioBuffered.removeAll()
+                self.audio?.noteNetworkStress()
                 self.audio?.resumeIfNeeded()
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "call.path"))
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.usingRTC else { return }
+                // The relay engine observes route changes itself; only WebRTC
+                // needs the explicit speaker/route re-apply here.
+                self.rtcCall?.setSpeaker(self.speaker)
+            }
+        }
     }
 
     private func stopConnectionWatch() {
@@ -639,6 +669,10 @@ final class CallStore: ObservableObject {
         watchdog?.invalidate()
         watchdog = nil
         pathMonitor.cancel()
+        if let routeObserver {
+            NotificationCenter.default.removeObserver(routeObserver)
+        }
+        routeObserver = nil
         connectionNote = nil
     }
 

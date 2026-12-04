@@ -20,11 +20,14 @@ TenkiOpus *tenki_opus_create(int sample_rate, int bitrate) {
         return NULL;
     }
     opus_encoder_ctl(codec->encoder, OPUS_SET_BITRATE(bitrate));
+    opus_encoder_ctl(codec->encoder, OPUS_SET_VBR(1));
+    opus_encoder_ctl(codec->encoder, OPUS_SET_VBR_CONSTRAINT(0));
     opus_encoder_ctl(codec->encoder, OPUS_SET_INBAND_FEC(1));
-    opus_encoder_ctl(codec->encoder, OPUS_SET_PACKET_LOSS_PERC(20));
-    opus_encoder_ctl(codec->encoder, OPUS_SET_COMPLEXITY(5));
+    opus_encoder_ctl(codec->encoder, OPUS_SET_PACKET_LOSS_PERC(15));
+    opus_encoder_ctl(codec->encoder, OPUS_SET_COMPLEXITY(7));
     opus_encoder_ctl(codec->encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
     opus_encoder_ctl(codec->encoder, OPUS_SET_DTX(0));
+    opus_encoder_ctl(codec->encoder, OPUS_SET_LSB_DEPTH(16));
 
     codec->decoder = opus_decoder_create(sample_rate, 1, &error);
     if (error != OPUS_OK || !codec->decoder) {
@@ -32,7 +35,8 @@ TenkiOpus *tenki_opus_create(int sample_rate, int bitrate) {
         free(codec);
         return NULL;
     }
-    codec->frame_samples = sample_rate / 25; /* 40 ms */
+    codec->frame_samples = sample_rate / 50; /* 20 ms: lower latency and
+                                              finer jitter adaptation */
     return codec;
 }
 

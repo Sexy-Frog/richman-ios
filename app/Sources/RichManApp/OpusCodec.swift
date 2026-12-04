@@ -7,7 +7,7 @@ final class OpusCodec {
     private let handle: OpaquePointer
     let frameSamples: Int
 
-    init?(sampleRate: Int = 24_000, bitrate: Int = 24_000) {
+    init?(sampleRate: Int = 24_000, bitrate: Int = 32_000) {
         guard let handle = tenki_opus_create(
             Int32(sampleRate), Int32(bitrate)
         ) else { return nil }

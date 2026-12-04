@@ -25,6 +25,9 @@ final class CallAudioEngine {
     private var batchFrames = 1
     private var batch: [Data] = []
     private var converter: AVAudioConverter?
+    /// Arrival spacing of one wire packet (batch), used to decay the jitter
+    /// target after a quiet period.
+    private let packetDuration: Double
 
     private let lock = NSLock()
     private var pending: [Int16] = []
@@ -32,7 +35,14 @@ final class CallAudioEngine {
     private var queuedBuffers = 0
     private var running = false
     private var playing = false
-    private var prebuffer = 4
+    /// Adaptive playback start threshold in decoded frames (two wire packets
+    /// minimum). `minPrebuffer`/`maxPrebuffer` are computed from the batch
+    /// size so ADPCM and Opus use the same time-based target.
+    private var prebuffer = 2
+    private var minPrebuffer: Int { batchFrames * 2 }
+    private var maxPrebuffer: Int { batchFrames * 6 }
+    private var jitterScore = 0
+    private var stablePackets = 0
     private var lastPcm: [Int16] = []
 
     var onChunk: ((Data) -> Void)?
@@ -55,17 +65,20 @@ final class CallAudioEngine {
         if codec == .opus, let opus = OpusCodec(sampleRate: rate) {
             self.codec = .opus
             self.opus = opus
-            // 60 ms frames, three per relay packet: fewer, larger messages
-            // survive Tor jitter far better than 25 requests per second.
-            self.chunkSamples = max(1, rate * 60 / 1000)
-            self.batchFrames = 3
+            // 20 ms Opus frames, two per relay packet (40 ms). The old
+            // 60 ms x 3 batching added 180 ms before the first packet even
+            // left the phone; this keeps packetization under 40 ms while
+            // still halving the request rate versus one frame per packet.
+            self.chunkSamples = max(1, opus.frameSamples)
+            self.batchFrames = 2
         } else {
             self.codec = .adpcm
             self.opus = nil
-            // 100 ms ADPCM frames keep latency close to Signal's while still
-            // fitting comfortably in one encrypted relay envelope.
-            self.chunkSamples = max(1, rate * 100 / 1000)
+            self.chunkSamples = max(1, rate * 60 / 1000)
+            self.batchFrames = 1
         }
+        self.packetDuration = Double(chunkSamples * batchFrames) / Double(rate)
+        self.prebuffer = self.batchFrames * 2
     }
 
     // MARK: session
@@ -86,6 +99,10 @@ final class CallAudioEngine {
             options: [.allowBluetooth]
         )
         try? session.setPreferredSampleRate(format.sampleRate)
+        // Keep the I/O block small; the default can be 20-25 ms on some
+        // routes, which is pure added mouth-to-ear latency.
+        try? session.setPreferredIOBufferDuration(0.01)
+        try? session.setPreferredInputNumberOfChannels(1)
         try session.setActive(true)
     }
 
@@ -103,7 +120,7 @@ final class CallAudioEngine {
         self.converter = converter
 
         if tapInstalled { input.removeTap(onBus: 0) }
-        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) {
+        input.installTap(onBus: 0, bufferSize: 512, format: inputFormat) {
             [weak self] buffer, _ in
             self?.capture(buffer)
         }
@@ -121,7 +138,9 @@ final class CallAudioEngine {
         lock.unlock()
     }
 
-    func stop() {
+    /// `deactivateSession: false` leaves the shared AVAudioSession active for
+    /// WebRTC when the relay path hands media over to it.
+    func stop(deactivateSession: Bool = true) {
         lock.lock()
         running = false
         playing = false
@@ -135,9 +154,11 @@ final class CallAudioEngine {
             player.stop()
             engine.stop()
         }
-        try? AVAudioSession.sharedInstance().setActive(
-            false, options: .notifyOthersOnDeactivation
-        )
+        if deactivateSession {
+            try? AVAudioSession.sharedInstance().setActive(
+                false, options: .notifyOthersOnDeactivation
+            )
+        }
     }
 
     // MARK: speaker
@@ -279,12 +300,19 @@ final class CallAudioEngine {
         }
     }
 
-    /// Packet-loss concealment: when a frame never arrives, replay the last
-    /// one at reduced volume so the stream keeps a natural cadence instead of
-    /// clicking and stalling.
-    func conceal() {
+    /// How many codec frames one wire packet carries (2 for Opus batching).
+    var framesPerPacket: Int { batchFrames }
+    /// True when the payload is the length-prefixed frame batch format.
+    var isBatched: Bool { batchFrames > 1 }
+
+    /// Packet-loss concealment: when one or more frames never arrive, let
+    /// Opus synthesize the missing cadence (or fade the last ADPCM frame).
+    func conceal(count: Int = 1) {
+        let repeats = max(1, min(count, 4))
         if codec == .opus {
-            if let pcm = opus?.conceal() { play(pcm) }
+            for _ in 0..<repeats {
+                if let pcm = opus?.conceal() { play(pcm) }
+            }
             return
         }
         lock.lock()
@@ -295,14 +323,46 @@ final class CallAudioEngine {
         for i in 0..<faded.count {
             faded[i] = Int16(Double(faded[i]) * 0.55)
         }
-        play(faded)
+        for _ in 0..<repeats { play(faded) }
+    }
+
+    /// Called when a packet was late, duplicated or reordered. Grow the
+    /// playback target so the next burst does not underrun.
+    func noteNetworkStress() {
+        lock.lock()
+        jitterScore = min(jitterScore + 2, 12)
+        let target = minPrebuffer + (jitterScore / 3) * batchFrames
+        prebuffer = min(maxPrebuffer, max(prebuffer, target))
+        stablePackets = 0
+        lock.unlock()
+    }
+
+    /// Called for each in-order packet. Slowly shrink the target after a long
+    /// stable stretch, but never below two packets.
+    func noteStablePacket() {
+        lock.lock()
+        stablePackets += 1
+        let needed = max(50, Int(10.0 / max(packetDuration, 0.02)))
+        if stablePackets >= needed {
+            stablePackets = 0
+            jitterScore = max(0, jitterScore - 1)
+            let target = minPrebuffer + (jitterScore / 3) * batchFrames
+            prebuffer = max(minPrebuffer, min(maxPrebuffer, target))
+        }
+        lock.unlock()
     }
 
     /// Resume playback after an interruption, route change or network handoff.
     func resumeIfNeeded() {
         guard running else { return }
         if !engine.isRunning { rebuild() }
-        lock.lock(); playing = false; queuedBuffers = 0; lock.unlock()
+        lock.lock()
+        playing = false
+        queuedBuffers = 0
+        prebuffer = minPrebuffer
+        jitterScore = 0
+        stablePackets = 0
+        lock.unlock()
         applySpeaker(wantsSpeaker, retry: true)
     }
 
@@ -311,7 +371,15 @@ final class CallAudioEngine {
         lock.lock()
         let backlog = queuedBuffers
         lock.unlock()
-        guard backlog < 6 else { return }
+        if backlog >= maxPrebuffer + 4 {
+            // The queue is already far behind real time. Throw it away and
+            // rebuild the prebuffer rather than adding another second of lag.
+            player.stop()
+            lock.lock()
+            queuedBuffers = 0
+            playing = false
+            lock.unlock()
+        }
         guard let buffer = AVAudioPCMBuffer(
             pcmFormat: format,
             frameCapacity: AVAudioFrameCount(pcm.count)
