@@ -448,6 +448,12 @@ final class ChatStore: ObservableObject {
     /// in memory, so a stale mapping means no notification while the app is
     /// closed. Never registers an empty set: a launch whose sealed state could
     /// not be read must not clear the relay's existing mapping.
+    /// Re-send this account's uid + display name right away (launch, name
+    /// restored from storage, profile edit).
+    func syncProfileWithRelay() {
+        registerPushIfNeeded(force: true)
+    }
+
     private func registerPushIfNeeded(force: Bool = false) {
         refreshEventBoxes()
         guard loaded, identityReady, let service = relayService() else { return }

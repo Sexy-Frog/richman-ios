@@ -108,7 +108,10 @@ struct RootView: View {
             PrivacyHygiene.scrub()
             _ = AppServices.shared.recoverAfterUnlock()
             AppServices.shared.auxLinkPending()
-            if !savedName.isEmpty { store.displayName = savedName }
+            if !savedName.isEmpty {
+                store.displayName = savedName
+                store.syncProfileWithRelay()
+            }
             #if DEBUG
             if skipOnboarding, savedName.isEmpty { store.displayName = "テスト" }
             SecurityZoneStore.seedDebugZoneIfNeeded()

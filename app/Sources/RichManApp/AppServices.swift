@@ -27,7 +27,10 @@ final class AppServices {
     func bootstrap() {
         MainActor.assumeIsolated {
             if store == nil {
-                store = ChatStore(displayName: "自分")
+                let savedName = UserDefaults.standard.string(forKey: "rm.displayName") ?? ""
+                store = ChatStore(
+                    displayName: savedName.isEmpty ? "自分" : savedName
+                )
             }
             if calls == nil {
                 calls = CallStore()
