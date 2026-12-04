@@ -38,9 +38,9 @@ final class CallAudioEngine {
     /// Adaptive playback start threshold in decoded frames (two wire packets
     /// minimum). `minPrebuffer`/`maxPrebuffer` are computed from the batch
     /// size so ADPCM and Opus use the same time-based target.
-    private var prebuffer = 2
-    private var minPrebuffer: Int { batchFrames * 2 }
-    private var maxPrebuffer: Int { batchFrames * 6 }
+    private var prebuffer = 4
+    private var minPrebuffer: Int { max(4, batchFrames * 2) }
+    private var maxPrebuffer: Int { max(12, batchFrames * 6) }
     private var jitterScore = 0
     private var stablePackets = 0
     private var lastPcm: [Int16] = []
@@ -65,12 +65,11 @@ final class CallAudioEngine {
         if codec == .opus, let opus = OpusCodec(sampleRate: rate) {
             self.codec = .opus
             self.opus = opus
-            // 20 ms Opus frames, two per relay packet (40 ms). The old
-            // 60 ms x 3 batching added 180 ms before the first packet even
-            // left the phone; this keeps packetization under 40 ms while
-            // still halving the request rate versus one frame per packet.
+            // One 20 ms frame per packet. Single-frame packets let Opus
+            // in-band FEC recover the exact lost frame and keep PLC aligned;
+            // 50 small packets/s is cheap on direct HTTPS.
             self.chunkSamples = max(1, opus.frameSamples)
-            self.batchFrames = 2
+            self.batchFrames = 1
         } else {
             self.codec = .adpcm
             self.opus = nil
@@ -78,7 +77,7 @@ final class CallAudioEngine {
             self.batchFrames = 1
         }
         self.packetDuration = Double(chunkSamples * batchFrames) / Double(rate)
-        self.prebuffer = self.batchFrames * 2
+        self.prebuffer = max(4, self.batchFrames * 2)
     }
 
     // MARK: session
@@ -304,6 +303,16 @@ final class CallAudioEngine {
     var framesPerPacket: Int { batchFrames }
     /// True when the payload is the length-prefixed frame batch format.
     var isBatched: Bool { batchFrames > 1 }
+
+    /// Recover the previous packet's last frame from the in-band FEC carried
+    /// by `data`. Returns true when the decoder produced audio.
+    @discardableResult
+    func recover(_ data: Data) -> Bool {
+        guard codec == .opus, let pcm = opus?.decode(data, fec: true),
+              !pcm.isEmpty else { return false }
+        play(pcm)
+        return true
+    }
 
     /// Packet-loss concealment: when one or more frames never arrive, let
     /// Opus synthesize the missing cadence (or fade the last ADPCM frame).

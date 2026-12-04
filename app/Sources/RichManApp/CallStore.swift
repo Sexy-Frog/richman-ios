@@ -30,7 +30,7 @@ final class CallStore: ObservableObject {
     private var timeoutTask: Task<Void, Never>?
     private var audio: CallAudioEngine?
     private var seq: Int64 = 0
-    private var negotiatedRate = 16_000
+    private var negotiatedRate = 48_000
     private var negotiatedCodec: CallCodec = .adpcm
     private var rtcCall: WebRTCCall?
     /// Set when WebRTC failed once; later calls go straight to the relay
@@ -52,7 +52,7 @@ final class CallStore: ObservableObject {
     /// retries can duplicate them. Play in sequence and skip a lost packet
     /// after a short wait.
     private var audioExpected: Int64?
-    private var audioBuffered: [Int64: Data] = [:]
+    private var audioBuffered: [Int64: (data: Data, batched: Bool)] = [:]
     private var audioGapTask: Task<Void, Never>?
 
     /// Wired by RootView.
@@ -111,7 +111,7 @@ final class CallStore: ObservableObject {
             self.wasActive = false
             self.acceptWhenOffered = false
             self.usesSystemUI = false
-            self.negotiatedRate = 24_000
+            self.negotiatedRate = 48_000
             self.negotiatedCodec = .opus
             self.beginRTCOrRelayOffer()
             self.onFastPolling?(true, self.peerId)
@@ -238,7 +238,7 @@ final class CallStore: ObservableObject {
             peerName = nameResolver?(peerId) ?? fallback
             if signal.codec == CallCodec.opus.rawValue {
                 negotiatedCodec = .opus
-                negotiatedRate = 24_000
+                negotiatedRate = min(48_000, signal.sr ?? 48_000)
             } else {
                 negotiatedCodec = .adpcm
                 negotiatedRate = min(16_000, signal.sr ?? 8_000)
@@ -276,7 +276,7 @@ final class CallStore: ObservableObject {
             guard phase == .calling, signal.id == callId else { return }
             if signal.codec == CallCodec.opus.rawValue {
                 negotiatedCodec = .opus
-                negotiatedRate = min(24_000, signal.sr ?? 24_000)
+                negotiatedRate = min(48_000, signal.sr ?? 48_000)
             } else {
                 negotiatedCodec = .adpcm
                 negotiatedRate = min(16_000, signal.sr ?? 8_000)
@@ -358,7 +358,7 @@ final class CallStore: ObservableObject {
         // packet before concealing and moving on.
         audio?.noteNetworkStress()
         guard audioBuffered.count < 8 else { return }
-        audioBuffered[seq] = data
+        audioBuffered[seq] = (data, packet.m == 1)
         scheduleGapFlush()
     }
 
@@ -376,8 +376,8 @@ final class CallStore: ObservableObject {
 
     private func drainAudioBuffer() {
         guard var expected = audioExpected else { return }
-        while let data = audioBuffered.removeValue(forKey: expected) {
-            playAudio(data, batched: negotiatedCodec == .opus)
+        while let item = audioBuffered.removeValue(forKey: expected) {
+            playAudio(item.data, batched: item.batched)
             expected += 1
         }
         audioExpected = expected
@@ -398,7 +398,19 @@ final class CallStore: ObservableObject {
                   let next = self.audioBuffered.keys.min() else { return }
             let missing = max(1, min(Int(next - expected), 4))
             let perPacket = self.audio?.framesPerPacket ?? 1
-            self.audio?.conceal(count: missing * perPacket)
+            let total = missing * perPacket
+            let nextData = self.audioBuffered[next]?.data
+            // FEC in the next packet covers only the frame immediately before
+            // it. Conceal the earlier gaps first, then let FEC fill the last
+            // one, preserving playback order.
+            let fec = self.negotiatedCodec == .opus && nextData != nil
+            let earlier = max(0, total - (fec ? 1 : 0))
+            if earlier > 0 { self.audio?.conceal(count: earlier) }
+            if let nextData, fec {
+                if self.audio?.recover(nextData) != true {
+                    self.audio?.conceal(count: 1)
+                }
+            }
             self.audioExpected = next
             self.drainAudioBuffer()
         }
@@ -445,7 +457,7 @@ final class CallStore: ObservableObject {
     private func beginRTCOrRelayOffer() {
         guard rtcAllowed, !rtcDisabledForSession else {
             send(CallSignal(
-                t: MessageType.callOffer.rawValue, id: callId, sr: 24_000,
+                t: MessageType.callOffer.rawValue, id: callId, sr: 48_000,
                 codec: CallCodec.opus.rawValue
             ))
             return
@@ -465,7 +477,7 @@ final class CallStore: ObservableObject {
                       self.phase == .calling else { return }
                 let usable = sdp?.contains("candidate:") == true
                 self.send(CallSignal(
-                    t: MessageType.callOffer.rawValue, id: id, sr: 24_000,
+                    t: MessageType.callOffer.rawValue, id: id, sr: 48_000,
                     codec: CallCodec.opus.rawValue,
                     rtc: usable ? 1 : nil, sdp: usable ? sdp : nil
                 ))
@@ -559,9 +571,10 @@ final class CallStore: ObservableObject {
 
     private func sendAudio(_ data: Data) {
         guard phase == .active, !usingRTC, !callId.isEmpty else { return }
-        // With 40 ms packets, three in flight is ~120 ms of queue. Anything
-        // deeper only adds mouth-to-ear delay; drop the fresh frame instead.
-        guard audioInFlight < 3, let send = sendPayload else { return }
+        // With 20 ms packets, eight in flight is ~160 ms of queue. That is
+        // enough headroom for a slow LTE/relay RTT without dropping frames;
+        // beyond it, a fresh frame would only arrive too late anyway.
+        guard audioInFlight < 8, let send = sendPayload else { return }
         let packet = CallAudio(
             id: callId, peer: peerId, seq: seq, d: Base64URL.encode(data),
             m: audio?.isBatched == true ? 1 : nil

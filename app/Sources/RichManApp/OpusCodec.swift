@@ -7,7 +7,7 @@ final class OpusCodec {
     private let handle: OpaquePointer
     let frameSamples: Int
 
-    init?(sampleRate: Int = 24_000, bitrate: Int = 32_000) {
+    init?(sampleRate: Int = 48_000, bitrate: Int = 40_000) {
         guard let handle = tenki_opus_create(
             Int32(sampleRate), Int32(bitrate)
         ) else { return nil }
@@ -41,7 +41,9 @@ final class OpusCodec {
         return Data(out.prefix(Int(written)))
     }
 
-    func decode(_ data: Data) -> [Int16]? {
+    /// `fec: true` asks Opus to synthesize the previous packet's last frame
+    /// from the in-band FEC carried by `data` (used after a sequence gap).
+    func decode(_ data: Data, fec: Bool = false) -> [Int16]? {
         var pcm = [Int16](repeating: 0, count: frameSamples * 3)
         let produced = data.withUnsafeBytes { raw -> Int32 in
             pcm.withUnsafeMutableBufferPointer { destination in
@@ -51,7 +53,7 @@ final class OpusCodec {
                     Int32(data.count),
                     destination.baseAddress,
                     Int32(destination.count),
-                    0
+                    fec ? 1 : 0
                 )
             }
         }
