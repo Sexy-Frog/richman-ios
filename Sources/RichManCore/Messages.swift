@@ -34,6 +34,8 @@ public enum MessageType: Hashable {
     case callAnswer
     case callEnd
     case callAudio
+    case reaction
+    case groupRename
 
     /// Wire discriminator used by the Android client.
     public var rawValue: String {
@@ -72,6 +74,8 @@ public enum MessageType: Hashable {
         .callAnswer: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC6, 0xC9, 0xD4, 0xD0, 0xC2, 0xD5],
         .callEnd: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC2, 0xC9, 0xC3],
         .callAudio: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC6, 0xD2, 0xC3, 0xCE, 0xC8],
+        .reaction: [0xD5, 0xC2, 0xC6, 0xC4, 0xD3, 0xCE, 0xC8, 0xC9],
+        .groupRename: [0xC0, 0xD5, 0xC8, 0xD2, 0xD7, 0xF8, 0xD5, 0xC2, 0xC9, 0xC6, 0xCA, 0xC2],
     ]
 
     /// Deliberately a `var` so the optimizer cannot constant-fold the decoded
@@ -382,5 +386,31 @@ public extension Encodable {
         let enc = JSONEncoder()
         enc.outputFormatting = [.withoutEscapingSlashes]
         return try enc.encode(self)
+    }
+}
+
+
+/// `{"t":"reaction","mid":...,"e":"❤️","on":true}` — 1:1 emoji reaction.
+public struct ReactionMessage: Codable, Equatable {
+    public var t = MessageType.reaction.rawValue
+    public var mid: String
+    public var e: String
+    public var on: Bool
+
+    public init(mid: String, e: String, on: Bool) {
+        self.mid = mid; self.e = e; self.on = on
+    }
+}
+
+/// `{"t":"group_rename","gid":...,"name":...}` — owner renames a group.
+public struct GroupRenameMessage: Codable, Equatable {
+    public var t = MessageType.groupRename.rawValue
+    public var gid: String
+    public var name: String
+    public var ts: Int64
+
+    public init(gid: String, name: String,
+                ts: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+        self.gid = gid; self.name = name; self.ts = ts
     }
 }

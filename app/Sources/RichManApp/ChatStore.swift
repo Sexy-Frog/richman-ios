@@ -930,6 +930,32 @@ final class ChatStore: ObservableObject {
                 changed = true
             }
             if changed { scheduleSave() }
+        case .reaction?:
+            guard let reaction = try? JSONDecoder().decode(
+                ReactionMessage.self, from: opened.payload
+            ) else { return }
+            guard var list = messagesByPeer[opened.senderId],
+                  let index = list.firstIndex(where: {
+                      $0.remoteId == reaction.mid || $0.id == reaction.mid
+                  }) else { return }
+            var map = list[index].reactions ?? [:]
+            var senders = map[reaction.e] ?? []
+            if reaction.on {
+                if !senders.contains(opened.senderId) {
+                    senders.append(opened.senderId)
+                }
+            } else {
+                senders.removeAll { $0 == opened.senderId }
+            }
+            if senders.isEmpty {
+                map.removeValue(forKey: reaction.e)
+            } else {
+                map[reaction.e] = senders
+            }
+            list[index].reactions = map.isEmpty ? nil : map
+            messagesByPeer[opened.senderId] = list
+            scheduleSave()
+
         case .typing?:
             guard let typing = try? JSONDecoder().decode(
                 TypingMessage.self, from: opened.payload
@@ -1103,6 +1129,21 @@ final class ChatStore: ObservableObject {
                     )
                 )
             }
+        case .groupRename?:
+            guard let rename = try? JSONDecoder().decode(
+                GroupRenameMessage.self, from: opened.payload
+            ) else { return }
+            // Only the authenticated owner may rename; the owner is not in
+            // memberIds, so membership is implied by the owner match.
+            guard let index = groups.firstIndex(where: { $0.id == rename.gid }),
+                  groups[index].ownerId == opened.senderId else {
+                return
+            }
+            let name = rename.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 64 else { return }
+            groups[index].name = name
+            scheduleSave()
+
         case .groupAdd?, .groupRemove?, .groupLeave?:
             guard let membership = try? JSONDecoder().decode(
                 GroupMembershipMessage.self, from: opened.payload
@@ -1554,6 +1595,55 @@ final class ChatStore: ObservableObject {
     }
 
     /// Simulated transport acknowledgements (the relay loop will drive these).
+    // MARK: reactions
+
+    func toggleReaction(
+        _ emoji: String, on message: ChatMessage, in peerId: String
+    ) {
+        guard let index = messagesByPeer[peerId]?.firstIndex(where: {
+            $0.id == message.id
+        }) else { return }
+        let me = myId
+        var map = messagesByPeer[peerId]?[index].reactions ?? [:]
+        var senders = map[emoji] ?? []
+        let on = !senders.contains(me)
+        if on {
+            senders.append(me)
+        } else {
+            senders.removeAll { $0 == me }
+        }
+        if senders.isEmpty {
+            map.removeValue(forKey: emoji)
+        } else {
+            map[emoji] = senders
+        }
+        messagesByPeer[peerId]?[index].reactions = map.isEmpty ? nil : map
+        scheduleSave()
+        let target = message.mine
+            ? message.id
+            : (message.remoteId ?? message.id)
+        let payload = ReactionMessage(mid: target, e: emoji, on: on)
+        if let json = try? payload.toPayloadJSON() {
+            transmit(json, to: peerId, markMid: "", silent: true)
+        }
+    }
+
+    /// Owner-only group rename, fanned out to every member as a silent control
+    /// message.
+    func renameGroup(_ gid: String, to rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 64,
+              let index = groups.firstIndex(where: { $0.id == gid }),
+              groups[index].ownerId == myId else { return }
+        groups[index].name = name
+        scheduleSave()
+        let payload = GroupRenameMessage(gid: gid, name: name)
+        guard let json = try? payload.toPayloadJSON() else { return }
+        for member in groups[index].memberIds {
+            transmit(json, to: member, markMid: "", silent: true)
+        }
+    }
+
     func markDelivered(_ peerId: String) {
         guard var list = messagesByPeer[peerId] else { return }
         for i in list.indices where list[i].mine && list[i].delivery == .sent {
@@ -3037,6 +3127,8 @@ struct ChatMessage: Identifiable, Hashable, Codable {
     var replyText: String? = nil
     /// Group mention recipients (member ids).
     var mentions: [String]? = nil
+    /// emoji -> sender ids (1:1 reactions).
+    var reactions: [String: [String]]? = nil
     /// Local media file name (image/file messages).
     var mediaName: String? = nil
     var fileSize: Int? = nil

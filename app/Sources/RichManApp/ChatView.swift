@@ -359,7 +359,10 @@ struct ChatView: View {
                 onDeleteEveryone: { store.deleteMessage($0, in: contact.id, everyone: true) },
                 onOpenImage: { imagePreview = ImagePreview(name: $0) },
                 onAcceptInvite: acceptInvite,
-                onDeclineInvite: declineInvite
+                onDeclineInvite: declineInvite,
+                onReact: { emoji in
+                    store.toggleReaction(emoji, on: message, in: contact.id)
+                }
             )
             .id(message.id)
         }
@@ -651,6 +654,9 @@ private struct MessageBubble: View {
     let onOpenImage: (String) -> Void
     let onAcceptInvite: (ChatMessage) -> Void
     let onDeclineInvite: (ChatMessage) -> Void
+    let onReact: (String) -> Void
+
+    private static let reactionEmojis = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
@@ -660,10 +666,18 @@ private struct MessageBubble: View {
                 meta
             }
 
-            bubble
-                .swipeToReply(outgoing: message.mine) { onReply(message) }
-                .recordBubbleFrame()
-                .frame(maxWidth: 300, alignment: message.mine ? .trailing : .leading)
+            VStack(
+                alignment: message.mine ? .trailing : .leading,
+                spacing: 3
+            ) {
+                bubble
+                    .swipeToReply(outgoing: message.mine) { onReply(message) }
+                    .recordBubbleFrame()
+                if let reactions = message.reactions, !reactions.isEmpty {
+                    reactionsRow(reactions)
+                }
+            }
+            .frame(maxWidth: 300, alignment: message.mine ? .trailing : .leading)
 
             if message.mine {
                 meta
@@ -673,6 +687,11 @@ private struct MessageBubble: View {
         }
         .contextMenu {
             Button("返信", systemImage: "arrowshape.turn.up.left") { onReply(message) }
+            Menu("リアクション", systemImage: "face.smiling") {
+                ForEach(Self.reactionEmojis, id: \.self) { emoji in
+                    Button(emoji) { onReact(emoji) }
+                }
+            }
             if message.kind == .text {
                 Button("コピー", systemImage: "doc.on.doc") {
                     // Expire the pasteboard automatically so a copied secret
@@ -695,6 +714,19 @@ private struct MessageBubble: View {
                 Button("全員から削除", systemImage: "trash.slash", role: .destructive) {
                     onDeleteEveryone(message)
                 }
+            }
+        }
+    }
+
+    private func reactionsRow(_ reactions: [String: [String]]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(reactions.keys.sorted(), id: \.self) { emoji in
+                Text("\(emoji) \(reactions[emoji]?.count ?? 0)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.white, in: Capsule())
+                    .overlay(Capsule().stroke(RM.outline, lineWidth: 1))
             }
         }
     }

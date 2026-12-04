@@ -636,6 +636,8 @@ struct GroupInfoView: View {
     @State private var confirmLeave = false
     @State private var confirmLocalDelete = false
     @State private var showAdd = false
+    @State private var showRename = false
+    @State private var newName = ""
 
     private var group: ChatGroup? { store.group(groupId) }
 
@@ -676,6 +678,16 @@ struct GroupInfoView: View {
                             }
                         }
                     }
+                    if group.ownerId == store.myId {
+                        Section("グループ") {
+                            Button {
+                                newName = group.name
+                                showRename = true
+                            } label: {
+                                Label("グループ名を変更", systemImage: "pencil")
+                            }
+                        }
+                    }
                     Section("通知") {
                         Toggle(isOn: muteBinding) {
                             Label("ミュート", systemImage: "bell.slash")
@@ -700,6 +712,11 @@ struct GroupInfoView: View {
                 }
             }
             .navigationTitle(group?.name ?? "グループ")
+        .alert("グループ名を変更", isPresented: $showRename) {
+            TextField("グループ名", text: $newName)
+            Button("保存") { store.renameGroup(groupId, to: newName) }
+            Button("キャンセル", role: .cancel) {}
+        }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
