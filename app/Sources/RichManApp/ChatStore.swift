@@ -1637,6 +1637,16 @@ final class ChatStore: ObservableObject {
     ) {
         guard var list = messagesByPeer[peerId],
               let index = list.firstIndex(where: { $0.id == mid }) else { return }
+        // Never regress a read receipt back to delivered (or sent) when a
+        // late send confirmation arrives.
+        func rank(_ value: ChatMessage.Delivery) -> Int {
+            switch value {
+            case .sent: return 0
+            case .delivered: return 1
+            case .read: return 2
+            }
+        }
+        guard rank(delivery) >= rank(list[index].delivery) else { return }
         list[index].delivery = delivery
         messagesByPeer[peerId] = list
         scheduleSave()
@@ -1715,7 +1725,7 @@ final class ChatStore: ObservableObject {
 
     func markMyMessagesRead(_ peerId: String) {
         guard var list = messagesByPeer[peerId] else { return }
-        for i in list.indices where list[i].mine {
+        for i in list.indices where list[i].mine && list[i].delivery != .sent {
             list[i].delivery = .read
         }
         messagesByPeer[peerId] = list
