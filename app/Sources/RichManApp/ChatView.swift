@@ -360,8 +360,14 @@ struct ChatView: View {
                 onOpenImage: { imagePreview = ImagePreview(name: $0) },
                 onAcceptInvite: acceptInvite,
                 onDeclineInvite: declineInvite,
+                myReaction: store.myReaction(on: message),
                 onReact: { emoji in
                     store.toggleReaction(emoji, on: message, in: contact.id)
+                },
+                onRemoveReaction: {
+                    if let emoji = store.myReaction(on: message) {
+                        store.toggleReaction(emoji, on: message, in: contact.id)
+                    }
                 }
             )
             .id(message.id)
@@ -654,7 +660,10 @@ private struct MessageBubble: View {
     let onOpenImage: (String) -> Void
     let onAcceptInvite: (ChatMessage) -> Void
     let onDeclineInvite: (ChatMessage) -> Void
+    /// Emoji this device already holds on the message, if any.
+    let myReaction: String?
     let onReact: (String) -> Void
+    let onRemoveReaction: () -> Void
 
     private static let reactionEmojis = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
 
@@ -689,7 +698,25 @@ private struct MessageBubble: View {
             Button("返信", systemImage: "arrowshape.turn.up.left") { onReply(message) }
             Menu("リアクション", systemImage: "face.smiling") {
                 ForEach(Self.reactionEmojis, id: \.self) { emoji in
-                    Button(emoji) { onReact(emoji) }
+                    Button {
+                        onReact(emoji)
+                    } label: {
+                        if emoji == myReaction {
+                            Label(emoji, systemImage: "checkmark")
+                        } else {
+                            Text(emoji)
+                        }
+                    }
+                }
+                if myReaction != nil {
+                    Divider()
+                    Button(
+                        "リアクションを削除",
+                        systemImage: "xmark.circle",
+                        role: .destructive
+                    ) {
+                        onRemoveReaction()
+                    }
                 }
             }
             if message.kind == .text {
@@ -721,12 +748,31 @@ private struct MessageBubble: View {
     private func reactionsRow(_ reactions: [String: [String]]) -> some View {
         HStack(spacing: 4) {
             ForEach(reactions.keys.sorted(), id: \.self) { emoji in
-                Text("\(emoji) \(reactions[emoji]?.count ?? 0)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.white, in: Capsule())
-                    .overlay(Capsule().stroke(RM.outline, lineWidth: 1))
+                Button {
+                    onReact(emoji)
+                } label: {
+                    Text("\(emoji) \(reactions[emoji]?.count ?? 0)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            emoji == myReaction
+                                ? RM.primary.opacity(0.16) : Color.white,
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().stroke(
+                                emoji == myReaction ? RM.primary : RM.outline,
+                                lineWidth: 1
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    emoji == myReaction
+                        ? "\(emoji) のリアクションを解除"
+                        : "\(emoji) でリアクション"
+                )
             }
         }
     }

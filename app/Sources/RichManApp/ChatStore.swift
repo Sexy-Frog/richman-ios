@@ -309,6 +309,7 @@ final class ChatStore: ObservableObject {
             persistNow()
         }
         callContacts.removeAll()
+        pruneOrphanMedia()
         return true
     }
 
@@ -954,24 +955,20 @@ final class ChatStore: ObservableObject {
         case .reaction?:
             guard let reaction = try? JSONDecoder().decode(
                 ReactionMessage.self, from: opened.payload
-            ) else { return }
+            ), (1...16).contains(reaction.e.count) else { return }
             guard var list = messagesByPeer[opened.senderId],
                   let index = list.firstIndex(where: {
                       $0.remoteId == reaction.mid || $0.id == reaction.mid
                   }) else { return }
             var map = list[index].reactions ?? [:]
-            var senders = map[reaction.e] ?? []
-            if reaction.on {
-                if !senders.contains(opened.senderId) {
-                    senders.append(opened.senderId)
-                }
-            } else {
-                senders.removeAll { $0 == opened.senderId }
+            // One reaction per sender: drop every previous emoji first, then
+            // apply the new one when `on` is true.
+            for emoji in Array(map.keys) {
+                map[emoji]?.removeAll { $0 == opened.senderId }
+                if map[emoji]?.isEmpty == true { map.removeValue(forKey: emoji) }
             }
-            if senders.isEmpty {
-                map.removeValue(forKey: reaction.e)
-            } else {
-                map[reaction.e] = senders
+            if reaction.on {
+                map[reaction.e, default: []].append(opened.senderId)
             }
             list[index].reactions = map.isEmpty ? nil : map
             messagesByPeer[opened.senderId] = list
@@ -1631,25 +1628,25 @@ final class ChatStore: ObservableObject {
     /// Simulated transport acknowledgements (the relay loop will drive these).
     // MARK: reactions
 
+    /// Toggle one reaction. A user can hold at most one emoji per message:
+    /// tapping the active emoji removes it, tapping another moves it.
     func toggleReaction(
         _ emoji: String, on message: ChatMessage, in peerId: String
     ) {
-        guard let index = messagesByPeer[peerId]?.firstIndex(where: {
-            $0.id == message.id
-        }) else { return }
+        guard (1...16).contains(emoji.count),
+              let index = messagesByPeer[peerId]?.firstIndex(where: {
+                  $0.id == message.id
+              }) else { return }
         let me = myId
         var map = messagesByPeer[peerId]?[index].reactions ?? [:]
-        var senders = map[emoji] ?? []
-        let on = !senders.contains(me)
-        if on {
-            senders.append(me)
-        } else {
-            senders.removeAll { $0 == me }
+        let current = map.first(where: { $0.value.contains(me) })?.key
+        let on = current != emoji
+        for key in Array(map.keys) {
+            map[key]?.removeAll { $0 == me }
+            if map[key]?.isEmpty == true { map.removeValue(forKey: key) }
         }
-        if senders.isEmpty {
-            map.removeValue(forKey: emoji)
-        } else {
-            map[emoji] = senders
+        if on {
+            map[emoji, default: []].append(me)
         }
         messagesByPeer[peerId]?[index].reactions = map.isEmpty ? nil : map
         scheduleSave()
@@ -1660,6 +1657,11 @@ final class ChatStore: ObservableObject {
         if let json = try? payload.toPayloadJSON() {
             transmit(json, to: peerId, markMid: "", silent: true)
         }
+    }
+
+    /// The emoji this device currently has on a message, if any.
+    func myReaction(on message: ChatMessage) -> String? {
+        message.reactions?.first(where: { $0.value.contains(myId) })?.key
     }
 
     /// Owner-only group rename, fanned out to every member as a silent control
