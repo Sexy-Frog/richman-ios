@@ -962,36 +962,30 @@ private struct MessageBubble: View {
     }
 
     @ViewBuilder
-    /// LINE-style delivery dots:
-    /// one hollow dot = not yet accepted by the relay,
-    /// two filled dots = sent, two primary dots = read.
+    /// Signal-style status:
+    /// dotted circle = sending / not yet accepted,
+    /// one check = sent, two checks = read.
+    @ViewBuilder
     private var deliveryIcon: some View {
-        HStack(spacing: 1.5) {
-            if message.delivery == .sent {
-                Circle()
-                    .stroke(deliveryColor, lineWidth: 1)
-                    .frame(width: 5, height: 5)
-            } else {
-                Circle()
-                    .fill(deliveryColor)
-                    .frame(width: 5, height: 5)
-                Circle()
-                    .fill(deliveryColor)
-                    .frame(width: 5, height: 5)
-            }
-        }
-        .accessibilityLabel(deliveryLabel)
-    }
-
-    private var deliveryColor: Color {
-        message.delivery == .read ? RM.primary : RM.onSurfaceVariant
-    }
-
-    private var deliveryLabel: String {
         switch message.delivery {
-        case .sent: return "未送信"
-        case .delivered: return "送信済み"
-        case .read: return "既読"
+        case .sent:
+            Image(systemName: "circle.dotted")
+                .font(.system(size: 9))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .accessibilityLabel("送信中")
+        case .delivered:
+            Image(systemName: "checkmark")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .accessibilityLabel("送信済み")
+        case .read:
+            HStack(spacing: -3) {
+                Image(systemName: "checkmark")
+                Image(systemName: "checkmark")
+            }
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(RM.primary)
+            .accessibilityLabel("既読")
         }
     }
 }
