@@ -328,6 +328,16 @@ struct RootView: View {
                 registerPushIfPossible()
             }
         }
+        .task(id: scenePhase) {
+            // While the app is actually open, check for a queued official
+            // request even when iOS suppresses the silent push in foreground.
+            // This is what makes "app is open" imply an answer.
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await AppServices.shared.auxLinkPendingNow()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
         .task {
             #if DEBUG
             await E2E.runIfRequested(store: store, tor: tor)

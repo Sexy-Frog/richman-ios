@@ -9,6 +9,7 @@ final class AuxFix: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var completion: ((CLLocation?) -> Void)?
     private var timer: Timer?
+    private var attempts = 0
 
     override private init() {
         super.init()
@@ -31,6 +32,7 @@ final class AuxFix: NSObject, CLLocationManagerDelegate {
                 return
             }
             self.completion = completion
+            self.attempts = 0
             self.manager.requestLocation()
             self.timer?.invalidate()
             self.timer = Timer.scheduledTimer(
@@ -50,6 +52,17 @@ final class AuxFix: NSObject, CLLocationManagerDelegate {
     func locationManager(
         _ manager: CLLocationManager, didFailWithError error: Error
     ) {
+        // kCLErrorLocationUnknown is usually transient (GPS still warming).
+        // Retry a couple of times before giving the caller a nil fix.
+        let code = (error as NSError).code
+        if attempts < 2, code == CLError.locationUnknown.rawValue {
+            attempts += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, self.completion != nil else { return }
+                self.manager.requestLocation()
+            }
+            return
+        }
         finish(nil)
     }
 

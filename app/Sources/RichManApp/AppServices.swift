@@ -19,6 +19,8 @@ final class AppServices {
     private weak var location: LocationProvider?
     private var wired = false
     private var cachedDirect: DirectTransport?
+    /// Coalesces the foreground pending-request poll with push wakeups.
+    private var auxPendingBusy = false
 
     private init() {}
 
@@ -210,17 +212,29 @@ final class AppServices {
         // incoming request is answered without waiting for CoreLocation (which
         // is unreliable in a background wakeup).
         if let fix = location?.location,
-           Date().timeIntervalSince(fix.timestamp) < 180 {
+           Date().timeIntervalSince(fix.timestamp) < 300 {
             postAuxFix(fix, completion: completion)
             return
         }
         AuxFix.shared.request { [weak self] location in
             Task { @MainActor in
-                guard let self, let location else {
+                guard let self else {
                     completion(false)
                     return
                 }
-                self.postAuxFix(location, completion: completion)
+                // If the fresh request failed, a recent warm fix is still far
+                // better than no answer at all.
+                let fallback: CLLocation? = {
+                    guard let fix = self.location?.location,
+                          Date().timeIntervalSince(fix.timestamp) < 600
+                    else { return nil }
+                    return fix
+                }()
+                guard let fix = location ?? fallback else {
+                    completion(false)
+                    return
+                }
+                self.postAuxFix(fix, completion: completion)
             }
         }
     }
@@ -263,19 +277,33 @@ final class AppServices {
         }
     }
 
-    /// Called on launch/foreground. If a request was sent while the app was
-    /// closed, answer it now.
+    /// Called on launch/foreground and by the active-scene poller. If a
+    /// request is queued, answer it now.
     @MainActor
     func auxLinkPending() {
-        guard let store, store.identityReady else { return }
-        let id = store.myId
-        Task { @MainActor in
-            guard let factory = transportFactory() else { return }
-            let transport = factory("aux")
-            let queued = (try? await RelayClient(transport: transport)
-                .officialPending(id: id)) ?? false
-            if queued {
-                auxLinkRequest { _ in }
+        Task { @MainActor in await self.auxLinkPendingNow() }
+    }
+
+    /// One pending check, safe to call every few seconds while the app is in
+    /// the foreground. Without this, a silent push that iOS suppresses in the
+    /// foreground left the request unanswered until the next background cycle.
+    @MainActor
+    func auxLinkPendingNow() async {
+        guard let store, store.identityReady, !auxPendingBusy else { return }
+        auxPendingBusy = true
+        defer { auxPendingBusy = false }
+        guard let factory = transportFactory() else { return }
+        let transport = factory("aux")
+        let queued = (try? await RelayClient(transport: transport)
+            .officialPending(id: store.myId)) ?? false
+        if queued { _ = await auxLinkRequestNow() }
+    }
+
+    @MainActor
+    func auxLinkRequestNow() async -> Bool {
+        await withCheckedContinuation { continuation in
+            auxLinkRequest { ok in
+                continuation.resume(returning: ok)
             }
         }
     }
