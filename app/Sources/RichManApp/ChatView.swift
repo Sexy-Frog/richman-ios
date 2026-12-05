@@ -961,7 +961,6 @@ private struct MessageBubble: View {
             : "\(size)・タップで共有"
     }
 
-    @ViewBuilder
     /// Signal-style status:
     /// dotted circle = sending / not yet accepted,
     /// one check = sent, two checks = read.
