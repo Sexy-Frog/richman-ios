@@ -962,18 +962,29 @@ private struct MessageBubble: View {
         }
     }
 
-    /// Time and ticks appended to the last line of a text bubble, the way
-    /// Signal renders them. The stamp is part of the Text flow, so it always
-    /// sits after the final word instead of on a separate line.
-    private var inlineStamp: Text {
-        var stamp = Text("   ")
-            + Text(ChatTime.label(message.ts))
+    /// Invisible copy of the stamp. It flows with the text so the final line
+    /// always reserves room for the overlay drawn in the bubble's
+    /// bottom-right corner (Signal's layout). Rendering the stamp as a plain
+    /// suffix made it wrap to the start of a new line, which is why it looked
+    /// misplaced.
+    private var stampReserve: Text {
+        var reserve = Text("    ") + Text(ChatTime.label(message.ts))
+        if message.mine {
+            reserve = reserve + Text(" ") + Text(deliveryGlyph.isEmpty ? " " : deliveryGlyph)
+        }
+        return reserve
+            .font(.system(size: 10))
+            .foregroundStyle(Color.clear)
+    }
+
+    private var stampOverlay: some View {
+        HStack(spacing: 2) {
+            Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
-        if message.mine {
-            stamp = stamp + Text(" ") + deliveryMark
+            if message.mine { deliveryMark }
         }
-        return stamp
+        .padding(.leading, 4)
     }
 
     /// Signal does not distinguish delivered from read inside the bubble:
@@ -1069,9 +1080,13 @@ private struct MessageBubble: View {
     private var content: some View {
         switch message.kind {
         case .text:
-            (Text(message.body).font(.body).foregroundStyle(textColor) + inlineStamp)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+            ZStack(alignment: .bottomTrailing) {
+                (Text(message.body).font(.body).foregroundStyle(textColor)
+                    + stampReserve)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                stampOverlay
+            }
         case .image:
             if let name = message.mediaName {
                 MediaImageView(name: name) { name in

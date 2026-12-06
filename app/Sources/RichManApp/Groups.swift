@@ -594,15 +594,24 @@ private struct GroupBubble: View {
             .foregroundStyle(stampColor)
     }
 
-    private var inlineStamp: Text {
-        var stamp = Text("   ")
-            + Text(ChatTime.label(message.ts))
+    private var stampReserve: Text {
+        var reserve = Text("    ") + Text(ChatTime.label(message.ts))
+        if message.mine {
+            reserve = reserve + Text(" ") + Text(deliveryGlyph.isEmpty ? " " : deliveryGlyph)
+        }
+        return reserve
+            .font(.system(size: 10))
+            .foregroundStyle(Color.clear)
+    }
+
+    private var stampOverlay: some View {
+        HStack(spacing: 2) {
+            Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
-        if message.mine {
-            stamp = stamp + Text(" ") + deliveryMark
+            if message.mine { deliveryMark }
         }
-        return stamp
+        .padding(.leading, 4)
     }
 
     private var insideFooter: some View {
@@ -645,9 +654,13 @@ private struct GroupBubble: View {
     private var content: some View {
         switch message.kind {
         case .text:
-            (Text(message.body).font(.body).foregroundStyle(textColor) + inlineStamp)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+            ZStack(alignment: .bottomTrailing) {
+                (Text(message.body).font(.body).foregroundStyle(textColor)
+                    + stampReserve)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                stampOverlay
+            }
         case .image:
             if let name = message.mediaName {
                 MediaImageView(name: name)
