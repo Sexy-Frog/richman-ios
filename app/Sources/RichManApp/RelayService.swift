@@ -90,6 +90,20 @@ actor RelayService {
         )
     }
 
+    func publishDirectory(
+        uid: String, bundle: Data, signature: Data
+    ) async throws {
+        try await client("directory").publishDirectory(
+            uid: uid, bundle: bundle, signature: signature
+        )
+    }
+
+    func fetchDirectory(
+        uid: String
+    ) async throws -> (bundle: Data, signature: Data)? {
+        try await client("directory").fetchDirectory(uid: uid)
+    }
+
     /// Fetch the optional capability token for this identity. It is minted by
     /// the relay only for allowlisted identities.
     func auxToken(subject: String) async throws -> String? {
