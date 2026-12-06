@@ -854,11 +854,7 @@ private struct MessageBubble: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
-            if message.mine {
-                Spacer(minLength: 44)
-            } else {
-                meta
-            }
+            if message.mine { Spacer(minLength: 44) }
 
             VStack(
                 alignment: message.mine ? .trailing : .leading,
@@ -873,11 +869,7 @@ private struct MessageBubble: View {
             }
             .frame(maxWidth: 300, alignment: message.mine ? .trailing : .leading)
 
-            if message.mine {
-                meta
-            } else {
-                Spacer(minLength: 44)
-            }
+            if !message.mine { Spacer(minLength: 44) }
         }
         .contextMenu {
             Button("返信", systemImage: "arrowshape.turn.up.left") { onReply(message) }
@@ -967,17 +959,51 @@ private struct MessageBubble: View {
         }
     }
 
-    /// Timestamp sits outside the bubble like the Android client: left of
-    /// incoming messages, right of outgoing ones, bottom-aligned.
-    private var meta: some View {
+    /// Time and ticks appended to the last line of a text bubble, the way
+    /// Signal renders them. The stamp is part of the Text flow, so it always
+    /// sits after the final word instead of on a separate line.
+    private var inlineStamp: Text {
+        var stamp = Text("   ")
+            + Text(ChatTime.label(message.ts))
+                .font(.system(size: 10))
+                .foregroundStyle(stampColor)
+        if message.mine {
+            stamp = stamp + Text(" ") + Text(deliveryGlyph)
+                .font(.system(
+                    size: 10,
+                    weight: message.delivery == .read ? .bold : .regular
+                ))
+                .foregroundStyle(stampColor)
+        }
+        return stamp
+    }
+
+    private var deliveryGlyph: String {
+        switch message.delivery {
+        case .sent, .delivered: return "✓"
+        case .received, .read: return "✓✓"
+        }
+    }
+
+    private var stampColor: Color {
+        message.mine ? RM.bubbleMeText.opacity(0.72) : RM.onSurfaceVariant
+    }
+
+    private var insideFooter: some View {
         HStack(spacing: 3) {
+            Spacer(minLength: 0)
             Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
-                .foregroundStyle(RM.onSurfaceVariant)
-            if message.mine { deliveryIcon }
+                .foregroundStyle(stampColor)
+            if message.mine {
+                Text(deliveryGlyph)
+                    .font(.system(
+                        size: 10,
+                        weight: message.delivery == .read ? .bold : .regular
+                    ))
+                    .foregroundStyle(stampColor)
+            }
         }
-        .padding(.horizontal, 2)
-        .padding(.bottom, 2)
     }
 
     private var bubble: some View {
@@ -986,6 +1012,9 @@ private struct MessageBubble: View {
                 replyQuote(replyPreview)
             }
             content
+            if message.kind != .text {
+                insideFooter
+            }
         }
         .padding(bubblePadding)
         .background(
@@ -1033,10 +1062,8 @@ private struct MessageBubble: View {
     private var content: some View {
         switch message.kind {
         case .text:
-            Text(message.body)
-                .font(.body)
+            (Text(message.body).font(.body).foregroundStyle(textColor) + inlineStamp)
                 .lineSpacing(2)
-                .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
         case .image:
             if let name = message.mediaName {
@@ -1154,40 +1181,6 @@ private struct MessageBubble: View {
             : "\(size)・タップで共有"
     }
 
-    /// Signal-style status:
-    /// dotted circle = sending / not yet accepted,
-    /// one check = sent, two checks = read.
-    @ViewBuilder
-    private var deliveryIcon: some View {
-        switch message.delivery {
-        case .sent:
-            Image(systemName: "circle.dotted")
-                .font(.system(size: 9))
-                .foregroundStyle(RM.onSurfaceVariant)
-                .accessibilityLabel("送信中")
-        case .delivered:
-            Image(systemName: "checkmark")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(RM.onSurfaceVariant)
-                .accessibilityLabel("送信済み")
-        case .received:
-            HStack(spacing: -3) {
-                Image(systemName: "checkmark")
-                Image(systemName: "checkmark")
-            }
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(RM.onSurfaceVariant)
-            .accessibilityLabel("配信済み")
-        case .read:
-            HStack(spacing: -3) {
-                Image(systemName: "checkmark")
-                Image(systemName: "checkmark")
-            }
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(RM.primary)
-            .accessibilityLabel("既読")
-        }
-    }
 }
 
 /// Online / last-seen presentation shared by the chat header and talk rows.
