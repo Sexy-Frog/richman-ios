@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 struct GroupRow: View {
     let group: ChatGroup
+    var date: Date? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -29,15 +30,22 @@ struct GroupRow: View {
                     .foregroundStyle(RM.onSurfaceVariant)
             }
             Spacer()
-            if group.unread > 0 {
-                Text("\(group.unread)")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .frame(minWidth: 20)
-                    .background(RM.primary, in: Capsule())
-                    .accessibilityLabel("未読 \(group.unread)件")
+            VStack(alignment: .trailing, spacing: 5) {
+                if let date {
+                    Text(TalkTime.label(date))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                if group.unread > 0 {
+                    Text("\(group.unread)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .frame(minWidth: 20)
+                        .background(RM.primary, in: Capsule())
+                        .accessibilityLabel("未読 \(group.unread)件")
+                }
             }
         }
         .padding(.vertical, 4)

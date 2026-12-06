@@ -199,10 +199,12 @@ struct ChatView: View {
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { showProfile = true }
                 } label: {
-                    VStack(spacing: 1) {
+                    HStack(spacing: 8) {
+                        Avatar(contact: contact, size: 30)
+                        VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
                             Text(contactDisplayName)
-                                .font(.headline)
+                                .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
                             if isOfficial {
                                 Image(systemName: "checkmark.seal.fill")
@@ -236,17 +238,14 @@ struct ChatView: View {
                                     value: store.isTyping(contact.id)
                                 )
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             }
             if !isOfficial {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showTTL = true } label: {
-                        Image(systemName: "timer")
-                    }
-                    .accessibilityLabel("消えるメッセージ")
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                     calls.startCall(peerId: contact.id, name: contactDisplayName)
@@ -285,6 +284,9 @@ struct ChatView: View {
                         Button("トーク内を検索", systemImage: "magnifyingglass") {
                             showSearch = true
                         }
+                        Button("消えるメッセージ", systemImage: "timer") {
+                            showTTL = true
+                        }
                         Menu {
                             Button("1時間") { store.mute(contact.id, for: 3600) }
                             Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
@@ -314,7 +316,7 @@ struct ChatView: View {
                         }
 
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis")
                     }
                 }
                 #if DEBUG
@@ -714,15 +716,21 @@ struct ChatView: View {
                     Button("ファイル", systemImage: "doc") { showFiles = true }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(isBlocked ? RM.onSurfaceVariant : RM.primary)
-                        .frame(width: 40, height: 40)
-                        .contentShape(Rectangle())
+                        .frame(width: 34, height: 34)
+                        .background(RM.surfaceVariant, in: Circle())
+                        .contentShape(Circle())
                 }
                 .disabled(isBlocked)
             }
 
-            TextField(isBlocked ? "ブロック中" : "メッセージ", text: $draft, axis: .vertical)
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField(
+                    isBlocked ? "ブロック中" : "メッセージ",
+                    text: $draft,
+                    axis: .vertical
+                )
                 .font(.body)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
@@ -730,28 +738,39 @@ struct ChatView: View {
                 .onChange(of: draft) { _, text in
                     store.sendTyping(!text.isEmpty, to: contact.id)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(minHeight: 40)
-                .background(RM.surface, in: Capsule())
-                .overlay(Capsule().stroke(RM.outline, lineWidth: 1))
+                .padding(.leading, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 38)
                 .disabled(isBlocked)
 
-            Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white.opacity(canSend ? 1 : 0.75))
-                    .frame(width: 40, height: 40)
-                    .background(
-                        canSend ? RM.primary : RM.onSurfaceVariant.opacity(0.35),
-                        in: Circle()
-                    )
+                Button(action: send) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(
+                            canSend
+                                ? RM.primary
+                                : RM.onSurfaceVariant.opacity(0.45)
+                        )
+                        .padding(.trailing, 6)
+                        .padding(.bottom, 5)
+                }
+                .disabled(!canSend)
+                .accessibilityLabel("送信")
             }
-            .disabled(!canSend)
+            .background(RM.surface, in: RoundedRectangle(cornerRadius: 19))
+            .overlay(
+                RoundedRectangle(cornerRadius: 19)
+                    .stroke(RM.outline, lineWidth: 1)
+            )
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(RM.background)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(RM.outline.opacity(0.45))
+                .frame(height: 0.5)
+        }
     }
 
     private func replyPreview(for message: ChatMessage) -> String? {

@@ -9,6 +9,7 @@ struct TalksView: View {
     @State private var showCreateGroup = false
     @State private var peek: Contact?
     @State private var query = ""
+    @State private var showNewMessage = false
 
     private var visibleGroups: [ChatGroup] {
         store.groups.filter { !store.isHidden($0.id) }
@@ -93,7 +94,7 @@ struct TalksView: View {
                             }
                         }
                         if !sortedTalks.isEmpty {
-                            Section("トーク") {
+                            Section {
                                 ForEach(sortedTalks) { item in
                                     talkRow(item)
                                 }
@@ -109,8 +110,28 @@ struct TalksView: View {
             .navigationTitle("トーク")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "トークを検索")
-            .overlay(alignment: .bottomTrailing) {
-                FABButton(label: "グループを作成") { showCreateGroup = true }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showNewMessage = true
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("新規メッセージ")
+                }
+            }
+            .sheet(isPresented: $showNewMessage) {
+                NewMessageSheet(
+                    onPick: { contact in
+                        showNewMessage = false
+                        path.append(contact)
+                    },
+                    onNewGroup: {
+                        showNewMessage = false
+                        showCreateGroup = true
+                    }
+                )
+                .environmentObject(store)
             }
             .sheet(isPresented: $showCreateGroup) {
                 CreateGroupView().environmentObject(store)
@@ -144,7 +165,10 @@ struct TalksView: View {
     private func talkRow(_ item: TalkItem) -> some View {
         switch item.kind {
         case .group(let group):
-            GroupRow(group: group)
+            GroupRow(
+                group: group,
+                date: store.messages(forGroup: group.id).last?.ts
+            )
                 .contentShape(Rectangle())
                 .onTapGesture { path.append(group) }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -180,7 +204,8 @@ struct TalksView: View {
                 contact: contact,
                 typing: store.isTyping(contact.id),
                 draft: store.draft(for: contact.id),
-                muted: store.isMuted(contact.id)
+                muted: store.isMuted(contact.id),
+                date: store.messages(for: contact.id).last?.ts
             )
             .contentShape(Rectangle())
             .onTapGesture { path.append(contact) }
@@ -448,6 +473,7 @@ private struct ContactRow: View {
     var typing: Bool = false
     var draft: String = ""
     var muted: Bool = false
+    var date: Date? = nil
     var body: some View {
         HStack(spacing: 12) {
             if contact.official {
@@ -458,7 +484,7 @@ private struct ContactRow: View {
                     .background(Brand.signalBlue, in: Circle())
             } else {
                 ZStack(alignment: .bottomTrailing) {
-                    Avatar(contact: contact)
+                    Avatar(contact: contact, size: 44)
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         if PresenceUI.isOnline(contact, at: context.date) {
                             Circle()
@@ -515,24 +541,132 @@ private struct ContactRow: View {
                 }
             }
             Spacer()
-            if muted {
-                Image(systemName: "bell.slash.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel("ミュート中")
-            }
-            if contact.unread > 0 {
-                Text("\(contact.unread)")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .frame(minWidth: 20)
-                    .background(RM.primary, in: Capsule())
-                    .accessibilityLabel("未読 \(contact.unread)件")
+            VStack(alignment: .trailing, spacing: 5) {
+                if let date {
+                    Text(TalkTime.label(date))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                }
+                HStack(spacing: 4) {
+                    if muted {
+                        Image(systemName: "bell.slash.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("ミュート中")
+                    }
+                    if contact.unread > 0 {
+                        Text("\(contact.unread)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .frame(minWidth: 20)
+                            .background(RM.primary, in: Capsule())
+                            .accessibilityLabel("未読 \(contact.unread)件")
+                    }
+                }
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Signal's list timestamps: time today, 昨日, weekday within a week, else a
+/// short date.
+enum TalkTime {
+    private static let time: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.dateFormat = "H:mm"
+        return f
+    }()
+
+    private static let weekday: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.dateFormat = "E"
+        return f
+    }()
+
+    private static let shortDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.dateFormat = "M/d/yy"
+        return f
+    }()
+
+    static func label(_ date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return time.string(from: date) }
+        if calendar.isDateInYesterday(date) { return "昨日" }
+        let days = calendar.dateComponents([.day], from: date, to: now).day ?? 99
+        if days < 7 { return weekday.string(from: date) }
+        return shortDate.string(from: date)
+    }
+}
+
+/// Signal's 新規メッセージ sheet: search, a group shortcut, then every contact.
+private struct NewMessageSheet: View {
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+    let onPick: (Contact) -> Void
+    let onNewGroup: () -> Void
+
+    @State private var query = ""
+
+    private var results: [Contact] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = store.contacts
+        guard !needle.isEmpty else { return base }
+        return base.filter { $0.name.localizedCaseInsensitiveContains(needle) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button(action: onNewGroup) {
+                        Label("新しいグループ", systemImage: "person.2.badge.plus")
+                    }
+                }
+                Section("連絡先") {
+                    if results.isEmpty {
+                        Text("該当する連絡先がありません")
+                            .foregroundStyle(RM.onSurfaceVariant)
+                    } else {
+                        ForEach(results) { contact in
+                            Button {
+                                onPick(contact)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Avatar(contact: contact, size: 36)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(contact.name)
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(RM.onSurface)
+                                        if !contact.lastMessage.isEmpty {
+                                            Text(contact.lastMessage)
+                                                .font(.caption)
+                                                .foregroundStyle(RM.onSurfaceVariant)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "名前で検索")
+            .navigationTitle("新規メッセージ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+            }
+        }
     }
 }
 
