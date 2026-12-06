@@ -28,6 +28,9 @@ struct ChatView: View {
     @State private var unreadDivider: String?
     @State private var showSearch = false
     @State private var scrollTarget: String?
+    /// False once the newest bubble scrolls out of view; drives the
+    /// Signal-style “jump to latest” arrow.
+    @State private var atBottom = true
     @State private var confirmRemove = false
     @State private var showPhotos = false
     @State private var showFiles = false
@@ -70,6 +73,10 @@ struct ChatView: View {
                                 .id("typing")
                                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                         }
+                        Color.clear
+                            .frame(height: 1)
+                            .onAppear { atBottom = true }
+                            .onDisappear { atBottom = false }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
@@ -78,6 +85,33 @@ struct ChatView: View {
                         value: store.isTyping(contact.id)
                     )
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        Button {
+                            if let last = messages.last {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(last.id, anchor: .bottom)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(RM.onSurface)
+                                .frame(width: 36, height: 36)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(
+                                    Circle().stroke(RM.outline, lineWidth: 0.5)
+                                )
+                                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 10)
+                        .accessibilityLabel("最新のメッセージへ")
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: atBottom)
                 .overlay {
                     if messages.isEmpty {
                         VStack(spacing: 8) {
