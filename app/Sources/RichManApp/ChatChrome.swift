@@ -83,7 +83,7 @@ enum StampFitter {
               let last = lines.last else { return text }
         let lastWidth = CGFloat(CTLineGetTypographicBounds(last, nil, nil, nil))
         // The stamp already fits on the final line.
-        guard lastWidth + stampWidth > maxWidth else { return text }
+        guard lastWidth + stampWidth + 12 > maxWidth else { return text }
 
         let range = CTLineGetStringRange(last)
         guard range.length > 1,
@@ -103,7 +103,7 @@ enum StampFitter {
             let first = tail.first
             if first != " ", first != "\n", first != "\t" {
                 let width = textWidth(tail, font: font)
-                if width + stampWidth <= maxWidth - 2 {
+                if width + stampWidth <= maxWidth - 12 {
                     cut = index
                     break
                 }
