@@ -546,15 +546,20 @@ private struct GroupBubble: View {
                 replyQuote(name: name, text: text)
             }
             content
-            if message.kind != .text {
-                insideFooter
-            }
         }
         .padding(bubblePadding)
+        .padding(.bottom, message.kind == .text ? 0 : 13)
         .background(
             BubbleStyle.color(mine: message.mine, mentioned: mentioned),
             in: BubbleStyle.shape(mine: message.mine)
         )
+        .overlay(alignment: .bottomTrailing) {
+            if message.kind != .text {
+                insideFooter
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 7)
+            }
+        }
     }
 
     private var bubblePadding: EdgeInsets {
@@ -616,7 +621,6 @@ private struct GroupBubble: View {
 
     private var insideFooter: some View {
         HStack(spacing: 3) {
-            Spacer(minLength: 0)
             Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)

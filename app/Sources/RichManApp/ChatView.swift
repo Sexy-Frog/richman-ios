@@ -1014,9 +1014,11 @@ private struct MessageBubble: View {
         message.mine ? RM.bubbleMeText.opacity(0.72) : RM.onSurfaceVariant
     }
 
+    /// Stamp for non-text bubbles. It is drawn over the bubble's bottom
+    /// strip, so it never widens the bubble (a Spacer-based row would force
+    /// every image/card to the full 300 pt width).
     private var insideFooter: some View {
         HStack(spacing: 3) {
-            Spacer(minLength: 0)
             Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
@@ -1030,15 +1032,20 @@ private struct MessageBubble: View {
                 replyQuote(replyPreview)
             }
             content
-            if message.kind != .text {
-                insideFooter
-            }
         }
         .padding(bubblePadding)
+        .padding(.bottom, message.kind == .text ? 0 : 13)
         .background(
             BubbleStyle.color(mine: message.mine),
             in: BubbleStyle.shape(mine: message.mine)
         )
+        .overlay(alignment: .bottomTrailing) {
+            if message.kind != .text {
+                insideFooter
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 7)
+            }
+        }
     }
 
     private var bubblePadding: EdgeInsets {
