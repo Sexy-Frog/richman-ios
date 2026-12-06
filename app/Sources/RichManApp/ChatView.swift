@@ -303,7 +303,6 @@ struct ChatView: View {
             // Pull this mailbox once now so the first frame is already current.
             await store.syncNow()
             try? await Task.sleep(nanoseconds: 700_000_000)
-            store.markMyMessagesRead(contact.id)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 store.purgeExpired(contact.id)

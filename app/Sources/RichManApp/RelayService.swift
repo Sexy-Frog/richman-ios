@@ -37,6 +37,11 @@ actor RelayService {
         "m:" + Base64URL.encode(box)
     }
 
+    /// Do not discard an envelope just because one decrypt attempt failed.
+    /// A first message can arrive while the session is still settling; retry a
+    /// few polls before giving up, then ack to avoid a permanently stuck box.
+    private var decryptFailures: [String: Int] = [:]
+
     /// Seal a payload (stamping my reply mailbox) and send it to a peer's mailbox.
     func send(
         payload: Data,
@@ -99,6 +104,7 @@ actor RelayService {
         let fetched = try await relay.fetch(box: box, wait: wait)
         guard !fetched.isEmpty else { return [] }
         var opened: [OpenedMessage] = []
+        var ackIds: [String] = []
         for m in fetched {
             if let o = try? IncomingOpener.open(
                 envelope: m.envelope,
@@ -106,9 +112,21 @@ actor RelayService {
                 crypto: crypto
             ) {
                 opened.append(o)
+                ackIds.append(m.id)
+                decryptFailures[m.id] = nil
+            } else {
+                let attempts = (decryptFailures[m.id] ?? 0) + 1
+                decryptFailures[m.id] = attempts
+                if attempts >= 3 {
+                    // Malformed or permanently undecryptable; stop retrying.
+                    ackIds.append(m.id)
+                    decryptFailures[m.id] = nil
+                }
             }
         }
-        try? await relay.ack(box: box, ids: fetched.map(\.id))
+        if !ackIds.isEmpty {
+            try? await relay.ack(box: box, ids: ackIds)
+        }
         return opened
     }
 

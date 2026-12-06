@@ -151,7 +151,7 @@ final class ChatStore: ObservableObject {
     private var callContacts: [Contact] = []
     /// Messages that arrived in the instant between locking and the poll
     /// loop stopping. Replayed after the sealed state is restored.
-    private var pendingWhileLocked: [OpenedMessage] = []
+    private var pendingWhileLocked: [(message: OpenedMessage, receivedOn: String?)] = []
     private var pendingCallRecords: [(peerId: String, body: String, ts: Date)] = []
 
     /// Drop decrypted chat state from memory when the app locks. The sealed
@@ -211,7 +211,7 @@ final class ChatStore: ObservableObject {
         pendingWhileLocked.removeAll()
         Task { [weak self] in
             for item in pending {
-                await self?.apply(item)
+                await self?.apply(item.message, receivedOn: item.receivedOn)
             }
         }
     }
@@ -683,7 +683,9 @@ final class ChatStore: ObservableObject {
         guard let opened = try? await service.poll(
             box: box, knownSender: sender, wait: 0
         ) else { return }
-        for message in opened { await apply(message) }
+        for message in opened {
+            await apply(message, receivedOn: sender == nil ? boxText : nil)
+        }
         lastSyncAt = Date()
     }
 
@@ -843,8 +845,17 @@ final class ChatStore: ObservableObject {
                 continue
             }
             if !opened.isEmpty {
-                pendingBoxes.remove(text)
-                for message in opened { await apply(message) }
+                for message in opened {
+                    await apply(message, receivedOn: text)
+                }
+                // Keep polling the invite box unless a real contact was
+                // created from it. A stray control packet must not consume the
+                // mailbox before the first text/profile arrives.
+                if opened.contains(where: { message in
+                    contacts.contains(where: { $0.id == message.senderId })
+                }) {
+                    pendingBoxes.remove(text)
+                }
             }
         }
         lastSyncAt = Date()
@@ -866,7 +877,9 @@ final class ChatStore: ObservableObject {
     /// Apply a decrypted inbound message: learn the peer's reply mailbox,
     /// create a contact for a first message arriving on an invite box, then
     /// dispatch on the payload type.
-    private func apply(_ opened: OpenedMessage) async {
+    private func apply(
+        _ opened: OpenedMessage, receivedOn: String? = nil
+    ) async {
         guard !isBlocked(opened.senderId) else { return }
         // While the app is PIN-locked the chat state is intentionally empty.
         // Call signalling and audio must still flow, using the contacts-only
@@ -890,7 +903,7 @@ final class ChatStore: ObservableObject {
             default:
                 // Not a call: keep it for after the unlock instead of writing
                 // into the emptied state (which the reload would discard).
-                pendingWhileLocked.append(opened)
+                pendingWhileLocked.append((opened, receivedOn))
                 return
             }
         }
@@ -904,7 +917,11 @@ final class ChatStore: ObservableObject {
                     name: "新規",
                     tag: nil,
                     box: opened.replyBox,
-                    recvBox: Base64URL.encode(Self.randomBytes(32))
+                    // Reuse the invite mailbox the first message arrived on.
+                    // The sender still knows only this address until our first
+                    // reply reaches it; generating a new random box here made
+                    // every later message to the invite box unobserved.
+                    recvBox: receivedOn ?? Base64URL.encode(Self.randomBytes(32))
                 )
             )
         }
@@ -913,6 +930,9 @@ final class ChatStore: ObservableObject {
         }
         if let reply = opened.replyBox, !reply.isEmpty {
             contacts[index].box = reply
+        }
+        if contacts[index].recvBox == nil, let receivedOn {
+            contacts[index].recvBox = receivedOn
         }
 
         switch opened.type {
@@ -1250,7 +1270,10 @@ final class ChatStore: ObservableObject {
             ) else { return }
             onCallAudio?(opened.senderId, audio)
         case .read?:
-            markMyMessagesRead(opened.senderId)
+            guard let receipt = try? JSONDecoder().decode(
+                ReadReceipt.self, from: opened.payload
+            ) else { return }
+            markMessagesRead(opened.senderId, ids: receipt.ids)
         case .del?:
             guard let del = try? JSONDecoder().decode(DeleteMessage.self, from: opened.payload) else {
                 return
@@ -1742,11 +1765,19 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func markMyMessagesRead(_ peerId: String) {
-        guard var list = messagesByPeer[peerId] else { return }
-        for i in list.indices where list[i].mine && list[i].delivery != .sent {
-            list[i].delivery = .read
+    /// Apply the exact ids the peer acknowledged. Opening my own chat must
+    /// never call this; only an inbound `read` receipt can.
+    private func markMessagesRead(_ peerId: String, ids: [String]) {
+        guard !ids.isEmpty, var list = messagesByPeer[peerId] else { return }
+        let wanted = Set(ids)
+        var changed = false
+        for i in list.indices where list[i].mine && wanted.contains(list[i].id) {
+            if list[i].delivery != .read {
+                list[i].delivery = .read
+                changed = true
+            }
         }
+        guard changed else { return }
         messagesByPeer[peerId] = list
         scheduleSave()
     }
