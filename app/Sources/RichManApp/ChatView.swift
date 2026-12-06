@@ -146,17 +146,21 @@ struct ChatView: View {
                                     .foregroundStyle(RM.primary)
                             }
                         }
-                        Text(store.isTyping(contact.id) ? "入力中…" : "端末間暗号化")
-                            .font(.system(size: 10))
-                            .foregroundStyle(
-                                store.isTyping(contact.id)
-                                    ? RM.primary
-                                    : RM.onSurfaceVariant
-                            )
-                            .animation(
-                                .easeOut(duration: 0.15),
-                                value: store.isTyping(contact.id)
-                            )
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            Text(store.isTyping(contact.id)
+                                 ? "入力中…"
+                                 : presenceText(at: context.date))
+                                .font(.system(size: 10))
+                                .foregroundStyle(
+                                    store.isTyping(contact.id)
+                                        ? RM.primary
+                                        : RM.onSurfaceVariant
+                                )
+                                .animation(
+                                    .easeOut(duration: 0.15),
+                                    value: store.isTyping(contact.id)
+                                )
+                        }
                     }
                 }
                 .buttonStyle(.plain)
@@ -390,6 +394,17 @@ struct ChatView: View {
 
     private var contactDisplayName: String {
         store.contact(contact.id)?.name ?? contact.name
+    }
+
+    private func presenceText(at now: Date) -> String {
+        if isOfficial { return "公式アカウント" }
+        let enabled = UserDefaults.standard.object(
+            forKey: "rm.presence"
+        ) as? Bool ?? true
+        guard enabled, let c = store.contact(contact.id) else {
+            return "端末間暗号化"
+        }
+        return PresenceUI.label(c, at: now)
     }
 
     private func handleReply(_ target: ChatMessage) {
@@ -1002,6 +1017,39 @@ private struct MessageBubble: View {
             .foregroundStyle(RM.primary)
             .accessibilityLabel("既読")
         }
+    }
+}
+
+/// Online / last-seen presentation shared by the chat header and talk rows.
+enum PresenceUI {
+    static var enabled: Bool {
+        UserDefaults.standard.object(forKey: "rm.presence") as? Bool ?? true
+    }
+
+    static func isOnline(_ contact: Contact, at now: Date = Date()) -> Bool {
+        guard enabled, contact.presenceOnline == true,
+              let seen = contact.lastSeenAt else { return false }
+        return now.timeIntervalSince(seen) < 90
+    }
+
+    static func label(_ contact: Contact, at now: Date = Date()) -> String {
+        guard enabled else { return "端末間暗号化" }
+        guard let seen = contact.lastSeenAt else { return "オフライン" }
+        if isOnline(contact, at: now) { return "オンライン" }
+        let seconds = max(0, Int(now.timeIntervalSince(seen)))
+        let ago: String
+        if seconds < 60 {
+            ago = "たった今"
+        } else if seconds < 3600 {
+            ago = "\(seconds / 60)分前"
+        } else if seconds < 86_400 {
+            ago = "\(seconds / 3600)時間前"
+        } else if seconds < 2_592_000 {
+            ago = "\(seconds / 86_400)日前"
+        } else {
+            return "オフライン"
+        }
+        return "\(ago)にオンライン"
     }
 }
 

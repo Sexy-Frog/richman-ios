@@ -326,7 +326,9 @@ private struct NotificationSettingsView: View {
 
 private struct SecuritySettingsView: View {
     @EnvironmentObject private var lock: LockStore
+    @EnvironmentObject private var store: ChatStore
     @AppStorage("rm.autoLockSeconds") private var autoLockSeconds = 30
+    @AppStorage("rm.presence") private var sharePresence = true
 
     @State private var showPINChange = false
     @State private var showDuress = false
@@ -346,6 +348,15 @@ private struct SecuritySettingsView: View {
                 }
             } footer: {
                 Text("自動ロックはバックグラウンドに移ってからの経過時間で判定します。")
+            }
+
+            Section {
+                Toggle("オンライン状態を共有", isOn: $sharePresence)
+                    .onChange(of: sharePresence) { _, on in
+                        store.broadcastPresence(on)
+                    }
+            } footer: {
+                Text("オンライン中は「オンライン」、オフライン後は最後にオンラインだった時刻を相手に表示します。オフにすると相手には表示されません。")
             }
 
             Section {

@@ -391,7 +391,20 @@ private struct ContactRow: View {
                     .frame(width: 40, height: 40)
                     .background(Brand.signalBlue, in: Circle())
             } else {
-                Avatar(contact: contact)
+                ZStack(alignment: .bottomTrailing) {
+                    Avatar(contact: contact)
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        if PresenceUI.isOnline(contact, at: context.date) {
+                            Circle()
+                                .fill(Color.green)
+                                .frame(width: 10, height: 10)
+                                .overlay(
+                                    Circle().stroke(RM.background, lineWidth: 2)
+                                )
+                                .offset(x: 1, y: 1)
+                        }
+                    }
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -410,8 +423,14 @@ private struct ContactRow: View {
                         .font(.subheadline)
                         .foregroundStyle(RM.primary)
                 } else {
-                    Text(contact.lastMessage.isEmpty ? "トークを始めましょう" : contact.lastMessage)
-                        .font(.subheadline).foregroundStyle(RM.onSurfaceVariant).lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(contact.lastMessage.isEmpty
+                             ? PresenceUI.label(contact, at: context.date)
+                             : contact.lastMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(RM.onSurfaceVariant)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer()

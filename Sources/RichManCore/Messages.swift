@@ -36,6 +36,7 @@ public enum MessageType: Hashable {
     case callAudio
     case reaction
     case groupRename
+    case presence
 
     /// Wire discriminator used by the Android client.
     public var rawValue: String {
@@ -76,6 +77,7 @@ public enum MessageType: Hashable {
         .callAudio: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC6, 0xD2, 0xC3, 0xCE, 0xC8],
         .reaction: [0xD5, 0xC2, 0xC6, 0xC4, 0xD3, 0xCE, 0xC8, 0xC9],
         .groupRename: [0xC0, 0xD5, 0xC8, 0xD2, 0xD7, 0xF8, 0xD5, 0xC2, 0xC9, 0xC6, 0xCA, 0xC2],
+        .presence: [0xD7, 0xD5, 0xC2, 0xD4, 0xC2, 0xC9, 0xC4, 0xC2],
     ]
 
     /// Deliberately a `var` so the optimizer cannot constant-fold the decoded
@@ -412,5 +414,20 @@ public struct GroupRenameMessage: Codable, Equatable {
     public init(gid: String, name: String,
                 ts: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
         self.gid = gid; self.name = name; self.ts = ts
+    }
+}
+
+
+/// `{"t":"presence","on":true,"ts":...}` — online heartbeat / last-seen.
+public struct PresenceMessage: Codable, Equatable {
+    public var t = MessageType.presence.rawValue
+    public var on: Bool
+    public var ts: Int64
+
+    public init(
+        on: Bool,
+        ts: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) {
+        self.on = on; self.ts = ts
     }
 }

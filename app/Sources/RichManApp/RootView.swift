@@ -331,10 +331,26 @@ struct RootView: View {
         .task(id: scenePhase) {
             await pollAuxWhileForeground()
         }
+        .task(id: scenePhase) {
+            await presenceLoop()
+        }
         .task {
             #if DEBUG
             await E2E.runIfRequested(store: store, tor: tor)
             #endif
+        }
+    }
+
+    /// Online heartbeat every 45 s while active; offline on background.
+    private func presenceLoop() async {
+        if scenePhase == .active {
+            store.broadcastPresence(true)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                store.broadcastPresence(true)
+            }
+        } else if scenePhase == .background {
+            store.broadcastPresence(false)
         }
     }
 

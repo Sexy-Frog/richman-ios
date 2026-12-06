@@ -336,6 +336,22 @@ final class ChatStore: ObservableObject {
             + groups.reduce(0) { $0 + $1.unread }
     }
 
+    /// Share online/offline with every 1:1 contact. Presence is a silent
+    /// control signal (no chat row, badge, notification or APNs).
+    func broadcastPresence(_ online: Bool) {
+        let enabled = UserDefaults.standard.object(
+            forKey: "rm.presence"
+        ) as? Bool ?? true
+        guard enabled, loaded, identityReady else { return }
+        guard let json = try? PresenceMessage(on: online).toPayloadJSON() else {
+            return
+        }
+        for contact in contacts
+        where !contact.official && contact.box != nil && !isBlocked(contact.id) {
+            transmit(json, to: contact.id, markMid: "", silent: true)
+        }
+    }
+
     func setActivePeer(_ peerId: String?) {
         let changed = activePeer != peerId
         activePeer = peerId
@@ -1042,6 +1058,16 @@ final class ChatStore: ObservableObject {
                 changed = true
             }
             if changed { scheduleSave() }
+        case .presence?:
+            guard let presence = try? JSONDecoder().decode(
+                PresenceMessage.self, from: opened.payload
+            ), let index = contacts.firstIndex(where: {
+                $0.id == opened.senderId
+            }) else { return }
+            contacts[index].presenceOnline = presence.on
+            contacts[index].lastSeenAt = Date()
+            scheduleSave()
+
         case .reaction?:
             guard let reaction = try? JSONDecoder().decode(
                 ReactionMessage.self, from: opened.payload
@@ -3329,6 +3355,9 @@ struct Contact: Identifiable, Hashable, Codable {
     /// Set when the user gave this contact a local display name; later profile
     /// updates from the peer must not overwrite it.
     var nameOverridden: Bool? = nil
+    /// Last online presence signal (optional keeps old state decodable).
+    var presenceOnline: Bool? = nil
+    var lastSeenAt: Date? = nil
     var lastMessage: String = ""
     var unread: Int = 0
     var official: Bool = false
