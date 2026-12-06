@@ -23,6 +23,8 @@ enum LocalStore {
         /// Reusable directory mailboxes for "add by user ID"; optional so
         /// state written by 1.2.10 and earlier still decodes.
         var directoryBoxes: [String]?
+        /// Durable send queue; optional for state written before 1.2.13.
+        var outbox: [OutboxItem]?
     }
 
     static var fileURL: URL {

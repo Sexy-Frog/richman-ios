@@ -12,6 +12,18 @@ import RichManCore
 /// memory and echoes sends locally; the real relay send/receive loop
 /// (OutgoingSealer/IncomingOpener over a RelayTransport) plugs in here next,
 /// without changing the screens.
+/// One durable, encrypted send-queue item. Persisted inside LocalStore so an
+/// app termination never silently drops a message.
+struct OutboxItem: Codable {
+    let peerId: String
+    let payload: Data
+    let markMid: String
+    let silent: Bool
+    let voip: Bool
+    var attempts: Int
+    let createdAt: Date
+}
+
 @MainActor
 final class ChatStore: ObservableObject {
     @Published var displayName: String
@@ -61,15 +73,6 @@ final class ChatStore: ObservableObject {
     private var eventHealthy = false
     /// Messages whose first delivery attempt failed. They are retried until
     /// the relay accepts them (Signal keeps a similar outbox).
-    private struct OutboxItem {
-        let peerId: String
-        let payload: Data
-        let markMid: String
-        let silent: Bool
-        let voip: Bool
-        var attempts: Int
-        let createdAt: Date
-    }
     private var outbox: [OutboxItem] = []
     private var outboxTask: Task<Void, Never>?
     /// Call signaling/audio hooks, wired by RootView to `CallStore`.
@@ -115,6 +118,7 @@ final class ChatStore: ObservableObject {
         let stored = UserDefaults.standard.object(forKey: "rm.retentionDays") as? Int
         purgeOldMessages(days: stored ?? 30)
         pruneOrphanMedia()
+        if !outbox.isEmpty { startOutbox() }
         #if DEBUG
         auxHistory = Self.loadAuxHistory()
         if let pending = UserDefaults.standard.dictionary(
@@ -139,6 +143,7 @@ final class ChatStore: ObservableObject {
             groupMessages = state.groupMessages
             pendingBoxes = Set(state.pendingBoxes)
             directoryBoxes = Set(state.directoryBoxes ?? [])
+            outbox = state.outbox ?? []
             blockedIds = Set(state.blocked)
             loaded = true
         case .empty:
@@ -179,6 +184,7 @@ final class ChatStore: ObservableObject {
         pendingBoxes.removeAll()
         directoryBoxes.removeAll()
         lastDirectoryPublishAt = nil
+        outbox.removeAll()
         blockedIds.removeAll()
     }
 
@@ -243,7 +249,8 @@ final class ChatStore: ObservableObject {
                 groupMessages: groupMessages,
                 pendingBoxes: Array(pendingBoxes),
                 blocked: Array(blockedIds),
-                directoryBoxes: Array(directoryBoxes)
+                directoryBoxes: Array(directoryBoxes),
+                outbox: outbox
             )
         )
     }
@@ -806,6 +813,7 @@ final class ChatStore: ObservableObject {
     /// messages that cannot be persisted and then lose them on suspension.
     func syncNow() async {
         guard loaded, identityReady else { return }
+        await flushOutbox()
         // If a background pass is in flight, let it finish and run one more
         // pass so the caller (notification tap / chat open) is never served
         // an empty pre-poll snapshot.
@@ -1655,6 +1663,14 @@ final class ChatStore: ObservableObject {
             completion?()
             return
         }
+        // Persist before the first attempt. A crash or suspension between
+        // here and the HTTP 200 must not lose the message.
+        if !markMid.isEmpty {
+            enqueueOutbox(
+                peerId: peerId, payload: payload, markMid: markMid,
+                silent: silent, voip: voip, flushNow: false
+            )
+        }
         Task { [weak self] in
             defer { completion?() }
             var attempt = 0
@@ -1665,7 +1681,10 @@ final class ChatStore: ObservableObject {
                         replyBox: replyBox, silent: silent, voip: voip
                     )
                     self?.markMessage(peerId, mid: markMid, delivery: .delivered)
-                    if !markMid.isEmpty { self?.lastSyncError = nil }
+                    if !markMid.isEmpty {
+                        self?.removeOutbox(markMid)
+                        self?.lastSyncError = nil
+                    }
                     return
                 } catch {
                     attempt += 1
@@ -1680,6 +1699,7 @@ final class ChatStore: ObservableObject {
                                 peerId: peerId, payload: payload,
                                 markMid: markMid, silent: silent, voip: voip
                             )
+                            self?.startOutbox()
                         }
                         return
                     }
@@ -1695,50 +1715,75 @@ final class ChatStore: ObservableObject {
 
     private func enqueueOutbox(
         peerId: String, payload: Data, markMid: String,
-        silent: Bool, voip: Bool
+        silent: Bool, voip: Bool, flushNow: Bool = true
     ) {
         guard !outbox.contains(where: { $0.markMid == markMid }) else { return }
         outbox.append(OutboxItem(
             peerId: peerId, payload: payload, markMid: markMid,
             silent: silent, voip: voip, attempts: 0, createdAt: Date()
         ))
-        startOutbox()
+        // Write the sealed state before returning so a kill cannot drop it.
+        persistNow()
+        if flushNow { startOutbox() }
+    }
+
+    private func removeOutbox(_ markMid: String) {
+        let before = outbox.count
+        outbox.removeAll { $0.markMid == markMid }
+        if outbox.count != before { scheduleSave() }
     }
 
     private func startOutbox() {
         guard outboxTask == nil else { return }
         outboxTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard let self else { return }
                 await self.flushOutbox()
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
     }
 
     /// Retry every queued message once. Called by the timer and on foreground.
+    private var flushingOutbox = false
+
     func flushOutbox() async {
-        guard !outbox.isEmpty else { return }
-        let now = Date()
-        outbox.removeAll { now.timeIntervalSince($0.createdAt) > 3600 }
-        guard !outbox.isEmpty else { return }
-        for index in outbox.indices.reversed() {
+        guard !outbox.isEmpty, !flushingOutbox else { return }
+        flushingOutbox = true
+        defer { flushingOutbox = false }
+        // Keep queued messages until they are actually accepted. Only a hard
+        // cap protects the encrypted state file from unbounded growth.
+        if outbox.count > 500 {
+            outbox.removeFirst(outbox.count - 500)
+        }
+        var index = 0
+        while index < outbox.count {
             var item = outbox[index]
             guard let peer = contact(item.peerId),
                   let boxText = peer.box,
                   let box = try? Base64URL.decode(boxText), box.count == 32,
                   let service = relayService(),
-                  let replyBox = ensureRecvBox(item.peerId) else { continue }
+                  let replyBox = ensureRecvBox(item.peerId) else {
+                index += 1
+                continue
+            }
             do {
                 try await service.send(
                     payload: item.payload, to: item.peerId, box: box,
                     replyBox: replyBox, silent: item.silent, voip: item.voip
                 )
-                markMessage(item.peerId, mid: item.markMid, delivery: .delivered)
+                if !item.markMid.isEmpty {
+                    markMessage(
+                        item.peerId, mid: item.markMid, delivery: .delivered
+                    )
+                }
                 outbox.remove(at: index)
+                scheduleSave()
             } catch {
                 item.attempts += 1
                 outbox[index] = item
+                index += 1
+                scheduleSave()
             }
         }
     }
@@ -2105,6 +2150,14 @@ final class ChatStore: ObservableObject {
         replyText: String? = nil
     ) {
         guard !isBlocked(peerId) else { return }   // drop messages from blocked peers
+        // A durable outbox can resend after a crash; never show the same wire
+        // message twice.
+        if let remoteId, !remoteId.isEmpty,
+           messagesByPeer[peerId]?.contains(where: {
+               $0.remoteId == remoteId
+           }) == true {
+            return
+        }
         messagesByPeer[peerId, default: []].append(
             ChatMessage(
                 id: UUID().uuidString, body: text, mine: false, ts: Date(),
@@ -2293,6 +2346,7 @@ final class ChatStore: ObservableObject {
         pendingBoxes.removeAll()
         directoryBoxes.removeAll()
         lastDirectoryPublishAt = nil
+        outbox.removeAll()
         callContacts.removeAll()
         pendingCallRecords.removeAll()
         pendingAvatar = nil
@@ -2670,6 +2724,12 @@ final class ChatStore: ObservableObject {
         remoteId: String?
     ) {
         guard !isBlocked(peerId) else { return }
+        if let remoteId, !remoteId.isEmpty,
+           messagesByPeer[peerId]?.contains(where: {
+               $0.remoteId == remoteId
+           }) == true {
+            return
+        }
         let shown = displayName.flatMap { $0.isEmpty ? nil : $0 } ?? name
         messagesByPeer[peerId, default: []].append(
             ChatMessage(
@@ -3075,6 +3135,12 @@ final class ChatStore: ObservableObject {
     }
 
     private func appendGroupMessage(_ groupId: String, message: ChatMessage) {
+        if let remoteId = message.remoteId, !remoteId.isEmpty,
+           groupMessages[groupId]?.contains(where: {
+               $0.remoteId == remoteId
+           }) == true {
+            return
+        }
         if !message.mine, hiddenIds.contains(groupId) {
             setHidden(groupId, false)
         }
