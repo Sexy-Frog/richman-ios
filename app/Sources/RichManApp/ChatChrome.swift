@@ -37,6 +37,14 @@ enum BubbleStyle {
 struct BubbleStack: Layout {
     var spacing: CGFloat = 3
 
+    private func measure(_ subview: LayoutSubview, maxWidth: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        if ideal.width <= maxWidth { return ideal }
+        return subview.sizeThatFits(
+            ProposedViewSize(width: maxWidth, height: nil)
+        )
+    }
+
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
@@ -46,9 +54,7 @@ struct BubbleStack: Layout {
         var width: CGFloat = 0
         var height: CGFloat = 0
         for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(
-                ProposedViewSize(width: maxWidth, height: nil)
-            )
+            let size = measure(subview, maxWidth: maxWidth)
             width = max(width, size.width)
             height += size.height
             if index > 0 { height += spacing }
@@ -64,9 +70,7 @@ struct BubbleStack: Layout {
     ) {
         var y = bounds.minY
         for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(
-                ProposedViewSize(width: bounds.width, height: nil)
-            )
+            let size = measure(subview, maxWidth: bounds.width)
             let isLast = index == subviews.count - 1
             let x = isLast ? bounds.maxX - size.width : bounds.minX
             subview.place(
