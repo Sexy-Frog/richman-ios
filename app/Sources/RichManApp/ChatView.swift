@@ -53,6 +53,7 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            chatHeader
             if isOfficial {
                 officialBanner
             } else if isBlocked {
@@ -164,6 +165,8 @@ struct ChatView: View {
             composer
         }
         .background(RM.chatBg)
+        // The system bar is hidden, so keep the edge swipe-to-go-back gesture.
+        .swipeBackToTalks(geometry: bubbleGeometry, onBack: { dismiss() })
         .overlay {
             if showProfile {
                 profilePopup
@@ -201,150 +204,7 @@ struct ChatView: View {
                 showSearch = false
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) { showProfile = true }
-                } label: {
-                    HStack(spacing: 8) {
-                        Avatar(contact: contact, size: 30)
-                        VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            Text(contactDisplayName)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                            if isOfficial {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(RM.primary)
-                            } else if contact.verified == true {
-                                Image(systemName: "checkmark.shield.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(RM.primary)
-                                    .accessibilityLabel("安全番号を確認済み")
-                            }
-                            if store.isMuted(contact.id) {
-                                Image(systemName: "bell.slash.fill")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                    .accessibilityLabel("ミュート中")
-                            }
-                        }
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(store.isTyping(contact.id)
-                                 ? "入力中…"
-                                 : presenceText(at: context.date))
-                                .font(.system(size: 10))
-                                .foregroundStyle(
-                                    store.isTyping(contact.id)
-                                        ? RM.primary
-                                        : RM.onSurfaceVariant
-                                )
-                                .animation(
-                                    .easeOut(duration: 0.15),
-                                    value: store.isTyping(contact.id)
-                                )
-                        }
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(contactDisplayName)
-            }
-            if !isOfficial {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                    calls.startCall(peerId: contact.id, name: contactDisplayName)
-                } label: {
-                        Image(systemName: "phone.fill")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button(
-                            isBlocked ? "ブロックを解除" : "ブロック",
-                            systemImage: isBlocked ? "hand.raised.slash" : "hand.raised"
-                        ) {
-                            store.setBlocked(contact.id, !isBlocked)
-                        }
-                        Button("名前を変更", systemImage: "pencil") {
-                            renameName = contactDisplayName
-                            showRename = true
-                        }
-                        if !isOfficial {
-                            Button("安全番号を確認", systemImage: "checkmark.shield") {
-                                showSafety = true
-                            }
-                            Button(
-                                contact.verified == true
-                                    ? "確認済みを取り消す"
-                                    : "確認済みにする",
-                                systemImage: contact.verified == true
-                                    ? "shield.slash" : "checkmark.shield.fill"
-                            ) {
-                                store.setVerified(
-                                    contact.id, contact.verified != true
-                                )
-                            }
-                        }
-                        Button("トーク内を検索", systemImage: "magnifyingglass") {
-                            showSearch = true
-                        }
-                        Button("消えるメッセージ", systemImage: "timer") {
-                            showTTL = true
-                        }
-                        Menu {
-                            Button("1時間") { store.mute(contact.id, for: 3600) }
-                            Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
-                            Button("1日") { store.mute(contact.id, for: 86_400) }
-                            Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
-                            Button("常に") { store.mute(contact.id, for: nil) }
-                            if store.isMuted(contact.id) {
-                                Divider()
-                                Button("ミュートを解除") {
-                                    store.mute(contact.id, for: 0)
-                                }
-                            }
-                        } label: {
-                            Label(
-                                store.isMuted(contact.id)
-                                    ? "通知オフ（ミュート中）" : "通知オフ",
-                                systemImage: store.isMuted(contact.id)
-                                    ? "bell.slash" : "bell"
-                            )
-                        }
-                        Button("通報", systemImage: "flag", role: .destructive) {
-                            showReport = true
-                        }
-                        Divider()
-                        Button("トークを削除", systemImage: "trash", role: .destructive) {
-                            confirmClearChat = true
-                        }
-
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                }
-                #if DEBUG
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("位置を取得", systemImage: "location.fill") {
-                            showDevLocation = true
-                        }
-                        Button(
-                            "位置履歴",
-                            systemImage: "clock.arrow.circlepath"
-                        ) {
-                            showDevHistory = true
-                        }
-                    } label: {
-                        Image(systemName: "ladybug")
-                    }
-                    .accessibilityLabel("開発者メニュー")
-                }
-                #endif
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showReport) {
             ReportSheet(contact: contact).environmentObject(store)
         }
@@ -708,6 +568,182 @@ struct ChatView: View {
         .background(RM.primary.opacity(0.08))
         .overlay(alignment: .leading) {
             Rectangle().fill(RM.primary).frame(width: 3)
+        }
+    }
+
+
+    /// Signal-style conversation bar. The system navigation bar is hidden so
+    /// the avatar and the two-line title sit on the leading edge right after
+    /// the back chevron, instead of being centred by the toolbar.
+    private var chatHeader: some View {
+        HStack(spacing: 8) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(RM.primary)
+                    .frame(width: 30, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("戻る")
+
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { showProfile = true }
+            } label: {
+                HStack(spacing: 8) {
+                    Avatar(contact: contact, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(contactDisplayName)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            if isOfficial {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(RM.primary)
+                            } else if contact.verified == true {
+                                Image(systemName: "checkmark.shield.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(RM.primary)
+                                    .accessibilityLabel("安全番号を確認済み")
+                            }
+                            if store.isMuted(contact.id) {
+                                Image(systemName: "bell.slash.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityLabel("ミュート中")
+                            }
+                        }
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            Text(store.isTyping(contact.id)
+                                 ? "入力中…"
+                                 : presenceText(at: context.date))
+                                .font(.system(size: 10))
+                                .foregroundStyle(
+                                    store.isTyping(contact.id)
+                                        ? RM.primary
+                                        : RM.onSurfaceVariant
+                                )
+                                .animation(
+                                    .easeOut(duration: 0.15),
+                                    value: store.isTyping(contact.id)
+                                )
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(contactDisplayName)
+
+            Spacer(minLength: 4)
+
+            if !isOfficial {
+                Button {
+                    calls.startCall(peerId: contact.id, name: contactDisplayName)
+                } label: {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(RM.primary)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("通話")
+            }
+
+            if !isOfficial {
+                overflowMenu
+            }
+
+            #if DEBUG
+            Menu {
+                Button("位置を取得", systemImage: "location.fill") {
+                    showDevLocation = true
+                }
+                Button("位置履歴", systemImage: "clock.arrow.circlepath") {
+                    showDevHistory = true
+                }
+            } label: {
+                Image(systemName: "ladybug")
+                    .font(.system(size: 16))
+                    .foregroundStyle(RM.primary)
+                    .frame(width: 32, height: 34)
+            }
+            .accessibilityLabel("開発者メニュー")
+            #endif
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(RM.background)
+    }
+
+    private var overflowMenu: some View {
+        Menu {
+            Button(
+                isBlocked ? "ブロックを解除" : "ブロック",
+                systemImage: isBlocked ? "hand.raised.slash" : "hand.raised"
+            ) {
+                store.setBlocked(contact.id, !isBlocked)
+            }
+            Button("名前を変更", systemImage: "pencil") {
+                renameName = contactDisplayName
+                showRename = true
+            }
+            if !isOfficial {
+                Button("安全番号を確認", systemImage: "checkmark.shield") {
+                    showSafety = true
+                }
+                Button(
+                    contact.verified == true
+                        ? "確認済みを取り消す"
+                        : "確認済みにする",
+                    systemImage: contact.verified == true
+                        ? "shield.slash" : "checkmark.shield.fill"
+                ) {
+                    store.setVerified(contact.id, contact.verified != true)
+                }
+            }
+            Button("トーク内を検索", systemImage: "magnifyingglass") {
+                showSearch = true
+            }
+            Button("消えるメッセージ", systemImage: "timer") {
+                showTTL = true
+            }
+            Menu {
+                Button("1時間") { store.mute(contact.id, for: 3600) }
+                Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
+                Button("1日") { store.mute(contact.id, for: 86_400) }
+                Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
+                Button("常に") { store.mute(contact.id, for: nil) }
+                if store.isMuted(contact.id) {
+                    Divider()
+                    Button("ミュートを解除") {
+                        store.mute(contact.id, for: 0)
+                    }
+                }
+            } label: {
+                Label(
+                    store.isMuted(contact.id)
+                        ? "通知オフ（ミュート中）" : "通知オフ",
+                    systemImage: store.isMuted(contact.id)
+                        ? "bell.slash" : "bell"
+                )
+            }
+            Button("通報", systemImage: "flag", role: .destructive) {
+                showReport = true
+            }
+            Divider()
+            Button("トークを削除", systemImage: "trash", role: .destructive) {
+                confirmClearChat = true
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(RM.primary)
+                .frame(width: 32, height: 34)
+                .contentShape(Rectangle())
         }
     }
 

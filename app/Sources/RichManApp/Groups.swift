@@ -150,6 +150,7 @@ struct GroupChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            groupHeader
             if ttlSeconds > 0 { ttlBanner }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -180,45 +181,10 @@ struct GroupChatView: View {
             composer
         }
         .background(RM.chatBg)
+        .swipeBackToTalks(geometry: bubbleGeometry, onBack: { dismiss() })
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showInfo = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "person.3.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(Brand.signalBlue, in: Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(group.name)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                            Text("\(group.memberIds.count + 1)人のグループ")
-                                .font(.system(size: 10))
-                                .foregroundStyle(RM.onSurfaceVariant)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(group.name)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("グループ情報", systemImage: "info.circle") {
-                        showInfo = true
-                    }
-                    Button("消えるメッセージ", systemImage: "timer") {
-                        showTTL = true
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showInfo) {
             GroupInfoView(groupId: group.id).environmentObject(store)
         }
@@ -269,6 +235,65 @@ struct GroupChatView: View {
                 photoItem = nil
             }
         }
+    }
+
+
+    private var groupHeader: some View {
+        HStack(spacing: 8) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(RM.primary)
+                    .frame(width: 30, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("戻る")
+
+            Button {
+                showInfo = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.3.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Brand.signalBlue, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(group.name)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text("\(group.memberIds.count + 1)人のグループ")
+                            .font(.system(size: 10))
+                            .foregroundStyle(RM.onSurfaceVariant)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(group.name)
+
+            Spacer(minLength: 4)
+
+            Menu {
+                Button("グループ情報", systemImage: "info.circle") {
+                    showInfo = true
+                }
+                Button("消えるメッセージ", systemImage: "timer") {
+                    showTTL = true
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(RM.primary)
+                    .frame(width: 32, height: 34)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(RM.background)
     }
 
     private var composer: some View {
