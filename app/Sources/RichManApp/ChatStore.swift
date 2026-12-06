@@ -852,7 +852,9 @@ final class ChatStore: ObservableObject {
                 // created from it. A stray control packet must not consume the
                 // mailbox before the first text/profile arrives.
                 if opened.contains(where: { message in
-                    contacts.contains(where: { $0.id == message.senderId })
+                    contacts.contains(where: {
+                        $0.id == message.senderId && $0.recvBox == text
+                    })
                 }) {
                     pendingBoxes.remove(text)
                 }
