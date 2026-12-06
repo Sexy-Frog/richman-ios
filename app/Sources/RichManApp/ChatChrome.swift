@@ -37,30 +37,36 @@ enum ChatTime {
         return formatter
     }()
 
-    private static let shortDate: DateFormatter = {
+    private static let weekday: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "M/d"
+        formatter.dateFormat = "EEEE"
         return formatter
     }()
 
-    private static let day: DateFormatter = {
+    private static let fullDate: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "ja_JP")
-        formatter.dateFormat = "M月d日(E)"
+        formatter.dateFormat = "yyyy年M月d日"
         return formatter
     }()
 
-    /// Android parity: 24-hour time within the last day, otherwise M/d.
+    /// Signal renders only the clock inside a bubble; the calendar context
+    /// comes from the day dividers.
     static func label(_ date: Date) -> String {
-        if Date().timeIntervalSince(date) < 86_400 {
-            return clock.string(from: date)
-        }
-        return shortDate.string(from: date)
+        clock.string(from: date)
     }
 
+    /// Signal's divider wording: 今日 / 昨日 / weekday / full date.
     static func dayLabel(_ date: Date) -> String {
-        day.string(from: date)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "今日" }
+        if calendar.isDateInYesterday(date) { return "昨日" }
+        let days = calendar.dateComponents(
+            [.day], from: date, to: Date()
+        ).day ?? 99
+        if days < 6 { return weekday.string(from: date) }
+        return fullDate.string(from: date)
     }
 }
 
@@ -96,13 +102,10 @@ struct DateDivider: View {
 
     var body: some View {
         Text(ChatTime.dayLabel(date))
-            .font(.system(size: 10))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(RM.onSurfaceVariant)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(RM.surfaceVariant.opacity(0.8), in: Capsule())
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
     }
 }
 

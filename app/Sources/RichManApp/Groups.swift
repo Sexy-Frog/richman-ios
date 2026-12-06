@@ -469,22 +469,14 @@ private struct GroupBubble: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
-            if message.mine {
-                Spacer(minLength: 44)
-            } else {
-                meta
-            }
+            if message.mine { Spacer(minLength: 44) }
 
             bubble
                 .swipeToReply(outgoing: message.mine) { onReply(message) }
                 .recordBubbleFrame()
                 .frame(maxWidth: 300, alignment: message.mine ? .trailing : .leading)
 
-            if message.mine {
-                meta
-            } else {
-                Spacer(minLength: 44)
-            }
+            if !message.mine { Spacer(minLength: 44) }
         }
         .contextMenu {
             Button("返信", systemImage: "arrowshape.turn.up.left") {
@@ -499,14 +491,6 @@ private struct GroupBubble: View {
                 }
             }
         }
-    }
-
-    private var meta: some View {
-        Text(ChatTime.label(message.ts))
-            .font(.system(size: 10))
-            .foregroundStyle(RM.onSurfaceVariant)
-            .padding(.horizontal, 2)
-            .padding(.bottom, 2)
     }
 
     private var bubble: some View {
@@ -525,6 +509,9 @@ private struct GroupBubble: View {
                 replyQuote(name: name, text: text)
             }
             content
+            if message.kind != .text {
+                insideFooter
+            }
         }
         .padding(bubblePadding)
         .background(
@@ -545,6 +532,50 @@ private struct GroupBubble: View {
 
     private var subColor: Color {
         message.mine ? RM.bubbleMeText.opacity(0.8) : RM.onSurfaceVariant
+    }
+
+    private var stampColor: Color {
+        message.mine ? RM.bubbleMeText.opacity(0.72) : RM.onSurfaceVariant
+    }
+
+    private var deliveryGlyph: String {
+        switch message.delivery {
+        case .sent:
+            return message.relayAcceptedAt == nil ? "" : "✓"
+        case .delivered, .received, .read: return "✓✓"
+        }
+    }
+
+    private var deliveryMark: Text {
+        if message.delivery == .sent, message.relayAcceptedAt == nil {
+            return Text(Image(systemName: "clock"))
+                .font(.system(size: 9))
+                .foregroundStyle(stampColor)
+        }
+        return Text(deliveryGlyph)
+            .font(.system(size: 10))
+            .foregroundStyle(stampColor)
+    }
+
+    private var inlineStamp: Text {
+        var stamp = Text("   ")
+            + Text(ChatTime.label(message.ts))
+                .font(.system(size: 10))
+                .foregroundStyle(stampColor)
+        if message.mine {
+            stamp = stamp + Text(" ") + deliveryMark
+        }
+        return stamp
+    }
+
+    private var insideFooter: some View {
+        HStack(spacing: 3) {
+            Spacer(minLength: 0)
+            Text(ChatTime.label(message.ts))
+                .font(.system(size: 10))
+                .foregroundStyle(stampColor)
+            if message.mine { deliveryMark }
+        }
     }
 
     private func replyQuote(name: String, text: String) -> some View {
@@ -577,10 +608,8 @@ private struct GroupBubble: View {
     private var content: some View {
         switch message.kind {
         case .text:
-            Text(message.body)
-                .font(.body)
+            (Text(message.body).font(.body).foregroundStyle(textColor) + inlineStamp)
                 .lineSpacing(2)
-                .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
         case .image:
             if let name = message.mediaName {

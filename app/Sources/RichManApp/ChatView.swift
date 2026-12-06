@@ -34,6 +34,7 @@ struct ChatView: View {
     @State private var confirmRemove = false
     @State private var showPhotos = false
     @State private var showFiles = false
+    @State private var showAttach = false
     @State private var photoItem: PhotosPickerItem?
     @State private var ttlSeconds = 0
     @State private var imagePreview: ImagePreview?
@@ -187,6 +188,12 @@ struct ChatView: View {
         }
         .sheet(item: $infoMessage) { message in
             MessageInfoSheet(message: message, peerName: contactDisplayName)
+        }
+        .sheet(isPresented: $showAttach) {
+            AttachmentSheet(
+                onPhotos: { showPhotos = true },
+                onFiles: { showFiles = true }
+            )
         }
         .sheet(isPresented: $showSearch) {
             ChatSearchView(messages: messages, peerName: contactDisplayName) { id in
@@ -457,9 +464,6 @@ struct ChatView: View {
     private var typingBubble: some View {
         HStack {
             HStack(spacing: 8) {
-                Text("入力中")
-                    .font(.system(size: 12))
-                    .foregroundStyle(RM.onSurfaceVariant)
                 TypingDots()
             }
             .padding(.horizontal, 12)
@@ -711,9 +715,8 @@ struct ChatView: View {
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if !isOfficial {
-                Menu {
-                    Button("写真", systemImage: "photo") { showPhotos = true }
-                    Button("ファイル", systemImage: "doc") { showFiles = true }
+                Button {
+                    showAttach = true
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 17, weight: .semibold))
@@ -968,21 +971,32 @@ private struct MessageBubble: View {
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
         if message.mine {
-            stamp = stamp + Text(" ") + Text(deliveryGlyph)
-                .font(.system(
-                    size: 10,
-                    weight: message.delivery == .read ? .bold : .regular
-                ))
-                .foregroundStyle(stampColor)
+            stamp = stamp + Text(" ") + deliveryMark
         }
         return stamp
     }
 
+    /// Signal does not distinguish delivered from read inside the bubble:
+    /// one check once the server accepted it, two once the device acked.
     private var deliveryGlyph: String {
         switch message.delivery {
-        case .sent, .delivered: return "✓"
-        case .received, .read: return "✓✓"
+        case .sent:
+            // Signal keeps a clock on the bubble until the server accepts it.
+            return message.relayAcceptedAt == nil ? "" : "✓"
+        case .delivered, .received, .read: return "✓✓"
         }
+    }
+
+    /// Clock glyph (pending), one check (accepted), two checks (delivered).
+    private var deliveryMark: Text {
+        if message.delivery == .sent, message.relayAcceptedAt == nil {
+            return Text(Image(systemName: "clock"))
+                .font(.system(size: 9))
+                .foregroundStyle(stampColor)
+        }
+        return Text(deliveryGlyph)
+            .font(.system(size: 10))
+            .foregroundStyle(stampColor)
     }
 
     private var stampColor: Color {
@@ -995,14 +1009,7 @@ private struct MessageBubble: View {
             Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
-            if message.mine {
-                Text(deliveryGlyph)
-                    .font(.system(
-                        size: 10,
-                        weight: message.delivery == .read ? .bold : .regular
-                    ))
-                    .foregroundStyle(stampColor)
-            }
+            if message.mine { deliveryMark }
         }
     }
 
@@ -1531,5 +1538,53 @@ private struct ChatSearchView: View {
             }
             .onAppear { focused = true }
         }
+    }
+}
+
+
+/// Signal's attachment tray: half-sheet with large tiles instead of a menu.
+private struct AttachmentSheet: View {
+    let onPhotos: () -> Void
+    let onFiles: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 22) {
+            HStack(spacing: 28) {
+                tile("写真", "photo.on.rectangle", Brand.signalBlue) {
+                    dismiss()
+                    onPhotos()
+                }
+                tile("ファイル", "doc.fill", Color.orange) {
+                    dismiss()
+                    onFiles()
+                }
+            }
+            .padding(.top, 26)
+            Spacer(minLength: 0)
+        }
+        .presentationDetents([.height(190)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func tile(
+        _ title: String,
+        _ icon: String,
+        _ tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 58, height: 58)
+                    .background(tint, in: Circle())
+                Text(title)
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurface)
+            }
+        }
+        .buttonStyle(.plain)
     }
 }

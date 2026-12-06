@@ -561,7 +561,12 @@ private struct ContactRow: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .frame(minWidth: 20)
-                            .background(RM.primary, in: Capsule())
+                            .background(
+                                muted
+                                    ? RM.onSurfaceVariant.opacity(0.55)
+                                    : RM.primary,
+                                in: Capsule()
+                            )
                             .accessibilityLabel("未読 \(contact.unread)件")
                     }
                 }
