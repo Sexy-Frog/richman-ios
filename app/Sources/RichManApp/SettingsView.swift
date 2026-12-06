@@ -8,9 +8,11 @@ import RichManCore
 struct SettingsView: View {
     @EnvironmentObject private var store: ChatStore
     @EnvironmentObject private var profile: ProfileStore
+    @EnvironmentObject private var tor: TorSession
     @AppStorage("rm.privacyTutorialSeen") private var privacyTutorialSeen = false
 
     @State private var showNameEdit = false
+    @State private var showMyQR = false
     @State private var showPrivacyTutorial = false
     @State private var zone = SecurityZoneStore.zones
     @State private var showZonesDirect: Bool = {
@@ -41,11 +43,26 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { showNameEdit = true }
 
-                    LabeledContent("ID", value: shortId)
-                        .font(.footnote)
-                        .onLongPressGesture {
-                            UIPasteboard.general.string = store.myId
+                    Button {
+                        showMyQR = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Label("ID", systemImage: "qrcode")
+                                .font(.footnote)
+                                .foregroundStyle(RM.onSurface)
+                            Spacer()
+                            Text(shortId)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
+                    }
+                    .buttonStyle(.plain)
+                    .onLongPressGesture {
+                        UIPasteboard.general.string = store.myId
+                    }
                 } header: {
                     Text("プロフィール")
                 }
@@ -109,6 +126,11 @@ struct SettingsView: View {
             .navigationTitle("設定")
             .navigationDestination(isPresented: $showZonesDirect) {
                 PrivacyZoneSettingsView(zones: $zone)
+            }
+            .sheet(isPresented: $showMyQR) {
+                AddFriendView()
+                    .environmentObject(store)
+                    .environmentObject(tor)
             }
             .sheet(isPresented: $showNameEdit) {
                 ProfileEditSheet()
