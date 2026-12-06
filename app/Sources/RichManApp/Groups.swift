@@ -138,6 +138,7 @@ struct GroupChatView: View {
     @State private var ttlSeconds = 0
     @State private var showPhotos = false
     @State private var showFiles = false
+    @State private var showAttach = false
     @State private var photoItem: PhotosPickerItem?
     @State private var bubbleGeometry = ChatBubbleGeometry()
     @Environment(\.dismiss) private var dismiss
@@ -183,21 +184,40 @@ struct GroupChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(group.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text("\(group.memberIds.count + 1)人のグループ")
-                        .font(.system(size: 10))
-                        .foregroundStyle(RM.onSurfaceVariant)
+                Button {
+                    showInfo = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.3.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Brand.signalBlue, in: Circle())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(group.name)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Text("\(group.memberIds.count + 1)人のグループ")
+                                .font(.system(size: 10))
+                                .foregroundStyle(RM.onSurfaceVariant)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .buttonStyle(.plain)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showTTL = true } label: { Image(systemName: "timer") }
-                    .accessibilityLabel("消えるメッセージ")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showInfo = true } label: { Image(systemName: "info.circle") }
+                Menu {
+                    Button("グループ情報", systemImage: "info.circle") {
+                        showInfo = true
+                    }
+                    Button("消えるメッセージ", systemImage: "timer") {
+                        showTTL = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
             }
         }
         .sheet(isPresented: $showInfo) {
@@ -209,9 +229,13 @@ struct GroupChatView: View {
             TTLSheet(seconds: $ttlSeconds)
         }
         .onAppear {
+            draft = store.draft(for: "g:" + group.id)
             store.setActiveGroup(group.id)
             ttlSeconds = store.ttl(for: group.id)
             store.purgeExpiredGroup(group.id)
+        }
+        .onChange(of: draft) { _, text in
+            store.setDraft(text, for: "g:" + group.id)
         }
         .task(id: group.id) {
             while !Task.isCancelled {
@@ -220,6 +244,12 @@ struct GroupChatView: View {
             }
         }
         .onDisappear { store.setActiveGroup(nil) }
+        .sheet(isPresented: $showAttach) {
+            AttachmentSheet(
+                onPhotos: { showPhotos = true },
+                onFiles: { showFiles = true }
+            )
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
         .fileImporter(
             isPresented: $showFiles,
@@ -246,15 +276,15 @@ struct GroupChatView: View {
         VStack(spacing: 0) {
             if let replyTo { replyBar(replyTo) }
             HStack(alignment: .bottom, spacing: 8) {
-                Menu {
-                    Button("写真", systemImage: "photo") { showPhotos = true }
-                    Button("ファイル", systemImage: "doc") { showFiles = true }
+                Button {
+                    showAttach = true
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(RM.primary)
-                        .frame(width: 40, height: 40)
-                        .contentShape(Rectangle())
+                        .frame(width: 34, height: 34)
+                        .background(RM.surfaceVariant, in: Circle())
+                        .contentShape(Circle())
                 }
                 Menu {
                     Button("@全員") { insertMention("全員") }
@@ -273,27 +303,34 @@ struct GroupChatView: View {
                         .frame(width: 40, height: 40)
                         .contentShape(Rectangle())
                 }
-                TextField("メッセージ", text: $draft, axis: .vertical)
-                    .font(.body)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .focused($composerFocused)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 40)
-                    .background(RM.surface, in: Capsule())
-                    .overlay(Capsule().stroke(RM.outline, lineWidth: 1))
-                Button(action: send) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white.opacity(canSend ? 1 : 0.75))
-                        .frame(width: 40, height: 40)
-                        .background(
-                            canSend ? RM.primary : RM.onSurfaceVariant.opacity(0.35),
-                            in: Circle()
-                        )
+                HStack(alignment: .bottom, spacing: 6) {
+                    TextField("メッセージ", text: $draft, axis: .vertical)
+                        .font(.body)
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                        .focused($composerFocused)
+                        .padding(.leading, 14)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 38)
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 26, weight: .semibold))
+                            .foregroundStyle(
+                                canSend
+                                    ? RM.primary
+                                    : RM.onSurfaceVariant.opacity(0.45)
+                            )
+                            .padding(.trailing, 6)
+                            .padding(.bottom, 5)
+                    }
+                    .disabled(!canSend)
+                    .accessibilityLabel("送信")
                 }
-                .disabled(!canSend)
+                .background(RM.surface, in: RoundedRectangle(cornerRadius: 19))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 19)
+                        .stroke(RM.outline, lineWidth: 1)
+                )
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

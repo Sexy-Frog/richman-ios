@@ -1543,7 +1543,7 @@ private struct ChatSearchView: View {
 
 
 /// Signal's attachment tray: half-sheet with large tiles instead of a menu.
-private struct AttachmentSheet: View {
+struct AttachmentSheet: View {
     let onPhotos: () -> Void
     let onFiles: () -> Void
     @Environment(\.dismiss) private var dismiss
