@@ -1690,7 +1690,7 @@ final class ChatStore: ObservableObject {
                 )
             )
             if let i = contacts.firstIndex(where: { $0.id == peerId }) {
-                contacts[i].lastMessage = body
+                contacts[i].lastMessage = "あなた: " + body
             }
             objectWillChange.send()
             scheduleSave()
@@ -1704,7 +1704,8 @@ final class ChatStore: ObservableObject {
                         kind: kind, replyTo: replyTo)
         )
         if let i = contacts.firstIndex(where: { $0.id == peerId }) {
-            contacts[i].lastMessage = kind == .text ? body : (kind == .image ? "画像" : "ファイル")
+            contacts[i].lastMessage = "あなた: "
+                + (kind == .text ? body : (kind == .image ? "画像" : "ファイル"))
         }
         objectWillChange.send()
         scheduleSave()
@@ -2093,13 +2094,16 @@ final class ChatStore: ObservableObject {
 
     private static func previewText(of message: ChatMessage?) -> String {
         guard let message else { return "" }
+        let body: String
         switch message.kind {
-        case .text: return message.body
-        case .image: return "画像"
-        case .file: return "ファイル"
-        case .location: return "位置情報"
-        case .invite: return "グループへの招待"
+        case .text: body = message.body
+        case .image: body = "画像"
+        case .file: body = "ファイル"
+        case .location: body = "位置情報"
+        case .invite: body = "グループへの招待"
         }
+        // Signal prefixes your own last message in the list.
+        return message.mine ? "あなた: " + body : body
     }
 
     // MARK: group media
@@ -2721,7 +2725,7 @@ final class ChatStore: ObservableObject {
             )
         )
         if let i = contacts.firstIndex(where: { $0.id == peerId }) {
-            contacts[i].lastMessage = "画像"
+            contacts[i].lastMessage = "あなた: 画像"
         }
         scheduleSave()
 
@@ -2755,7 +2759,7 @@ final class ChatStore: ObservableObject {
             )
         )
         if let i = contacts.firstIndex(where: { $0.id == peerId }) {
-            contacts[i].lastMessage = "ファイル"
+            contacts[i].lastMessage = "あなた: ファイル"
         }
         scheduleSave()
 
