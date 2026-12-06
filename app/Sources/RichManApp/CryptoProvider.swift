@@ -19,6 +19,11 @@ protocol CryptoProvider: CryptoEngine {
     func openSealedInvite(_ sealed: Data, key: Data) throws -> Data
     /// Seal a prekey bundle for `/v1/invite` (AES-256-GCM, nonce-prefixed).
     func sealInvite(_ plain: Data, key: Data) throws -> Data
+    /// Sign/verify a public directory bundle with the identity key.
+    func signDirectory(_ bundle: Data) throws -> Data
+    func verifyDirectory(
+        _ bundle: Data, signature: Data, identityId: String
+    ) -> Bool
     /// Emergency wipe of the key material / sealed store. The mock has none.
     func wipeLocalState()
 }
@@ -95,6 +100,10 @@ final class MockCryptoProvider: CryptoProvider {
     func startSession(peerId: String, bundle: Data) throws {}
     func openSealedInvite(_ sealed: Data, key: Data) throws -> Data { sealed }
     func sealInvite(_ plain: Data, key: Data) throws -> Data { plain }
+    func signDirectory(_ bundle: Data) throws -> Data { bundle }
+    func verifyDirectory(
+        _ bundle: Data, signature: Data, identityId: String
+    ) -> Bool { true }
     func wipeLocalState() {}
     func encrypt(peerId: String, plaintext: Data) throws -> Data { plaintext }
     func decrypt(peerId: String, payload: Data) throws -> Data { payload }

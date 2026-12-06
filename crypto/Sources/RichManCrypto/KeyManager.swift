@@ -145,6 +145,26 @@ public final class KeyManager {
         return try JSONSerialization.data(withJSONObject: dict)
     }
 
+    // MARK: directory
+
+    /// Sign a public directory bundle with this device's identity key so the
+    /// relay cannot substitute another bundle for this user ID.
+    public func signDirectory(_ data: Data) throws -> Data {
+        mutex.lock()
+        defer { mutex.unlock() }
+        return try idKeyPair.privateKey.generateSignature(message: data)
+    }
+
+    public func verifyDirectory(
+        _ data: Data, signature: Data, identityId: String
+    ) -> Bool {
+        guard let identity = try? Base64URL.decode(identityId),
+              let publicKey = try? PublicKey(identity) else { return false }
+        return (try? publicKey.verifySignature(
+            message: data, signature: signature
+        )) ?? false
+    }
+
     // MARK: sessions
 
     public func hasSession(peerId: String) -> Bool {

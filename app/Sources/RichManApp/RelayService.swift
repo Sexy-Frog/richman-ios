@@ -117,7 +117,11 @@ actor RelayService {
             } else {
                 let attempts = (decryptFailures[m.id] ?? 0) + 1
                 decryptFailures[m.id] = attempts
-                if attempts >= 3 {
+                // A directory mailbox is shared by every add-by-ID contact, so
+                // the same envelope may be tried against several known senders
+                // before the right one. Invite boxes only need a few retries.
+                let limit = knownSender == nil ? 3 : 20
+                if attempts >= limit {
                     // Malformed or permanently undecryptable; stop retrying.
                     ackIds.append(m.id)
                     decryptFailures[m.id] = nil

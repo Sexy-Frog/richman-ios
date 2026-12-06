@@ -23,6 +23,16 @@ final class LibSignalCryptoProvider: CryptoProvider {
     }
 
     /// Emergency wipe: delete the sealed store and destroy its Keychain key.
+    func signDirectory(_ bundle: Data) throws -> Data {
+        try keys.signDirectory(bundle)
+    }
+
+    func verifyDirectory(
+        _ bundle: Data, signature: Data, identityId: String
+    ) -> Bool {
+        keys.verifyDirectory(bundle, signature: signature, identityId: identityId)
+    }
+
     func wipeLocalState() {
         try? FileManager.default.removeItem(at: storeURL)
         KeychainKey.delete()

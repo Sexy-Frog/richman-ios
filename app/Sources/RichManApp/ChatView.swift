@@ -21,6 +21,8 @@ struct ChatView: View {
     #endif
     @State private var showTTL = false
     @State private var showProfile = false
+    @State private var showRename = false
+    @State private var renameName = ""
     @State private var confirmRemove = false
     @State private var showPhotos = false
     @State private var showFiles = false
@@ -117,7 +119,7 @@ struct ChatView: View {
                 profilePopup
             }
         }
-        .navigationTitle(contact.name)
+        .navigationTitle(contactDisplayName)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             store.setActivePeer(contact.id)
@@ -135,7 +137,7 @@ struct ChatView: View {
                 } label: {
                     VStack(spacing: 1) {
                         HStack(spacing: 4) {
-                            Text(contact.name)
+                            Text(contactDisplayName)
                                 .font(.headline)
                                 .lineLimit(1)
                             if isOfficial {
@@ -168,7 +170,7 @@ struct ChatView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                    calls.startCall(peerId: contact.id, name: contact.name)
+                    calls.startCall(peerId: contact.id, name: contactDisplayName)
                 } label: {
                         Image(systemName: "phone.fill")
                     }
@@ -180,6 +182,10 @@ struct ChatView: View {
                             systemImage: isBlocked ? "hand.raised.slash" : "hand.raised"
                         ) {
                             store.setBlocked(contact.id, !isBlocked)
+                        }
+                        Button("名前を変更", systemImage: "pencil") {
+                            renameName = contactDisplayName
+                            showRename = true
                         }
                         Button("通報", systemImage: "flag", role: .destructive) {
                             showReport = true
@@ -252,6 +258,13 @@ struct ChatView: View {
             Button("キャンセル", role: .cancel) {}
         } message: {
             Text("この端末から友だちとトーク履歴を削除します。")
+        }
+        .alert("名前を変更", isPresented: $showRename) {
+            TextField("表示名", text: $renameName)
+            Button("保存") {
+                store.renameContact(contact.id, to: renameName)
+            }
+            Button("キャンセル", role: .cancel) {}
         }
         .sheet(isPresented: $showTTL, onDismiss: {
             store.setTTL(ttlSeconds, for: contact.id)
@@ -375,6 +388,10 @@ struct ChatView: View {
         }
     }
 
+    private var contactDisplayName: String {
+        store.contact(contact.id)?.name ?? contact.name
+    }
+
     private func handleReply(_ target: ChatMessage) {
         withAnimation(.easeOut(duration: 0.15)) {
             replyTo = target
@@ -404,7 +421,7 @@ struct ChatView: View {
 
             VStack(spacing: 18) {
                 Avatar(contact: contact, size: 76)
-                Text(contact.name)
+                Text(contactDisplayName)
                     .font(.title3.weight(.bold))
                     .lineLimit(1)
 

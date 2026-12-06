@@ -78,6 +78,10 @@ final class ChatStore: ObservableObject {
     /// Invite mailboxes waiting for the first message (inviter side). When one
     /// is claimed, the sender becomes a contact and this box is dropped.
     private var pendingBoxes: Set<String> = []
+    /// Stable receive mailboxes published in the user-ID directory. Kept
+    /// separate from invite boxes so they are never removed after one contact.
+    private var directoryBoxes: Set<String> = []
+    private var lastDirectoryPublishAt: Date?
     private var saveTask: Task<Void, Never>?
     private var loaded = false
     /// Invite minted ahead of time so the QR appears instantly. The relay's
@@ -134,6 +138,7 @@ final class ChatStore: ObservableObject {
             messagesByPeer = state.messages
             groupMessages = state.groupMessages
             pendingBoxes = Set(state.pendingBoxes)
+            directoryBoxes = Set(state.directoryBoxes ?? [])
             blockedIds = Set(state.blocked)
             loaded = true
         case .empty:
@@ -172,6 +177,8 @@ final class ChatStore: ObservableObject {
         messagesByPeer.removeAll()
         groupMessages.removeAll()
         pendingBoxes.removeAll()
+        directoryBoxes.removeAll()
+        lastDirectoryPublishAt = nil
         blockedIds.removeAll()
     }
 
@@ -235,7 +242,8 @@ final class ChatStore: ObservableObject {
                 messages: messagesByPeer,
                 groupMessages: groupMessages,
                 pendingBoxes: Array(pendingBoxes),
-                blocked: Array(blockedIds)
+                blocked: Array(blockedIds),
+                directoryBoxes: Array(directoryBoxes)
             )
         )
     }
@@ -554,7 +562,7 @@ final class ChatStore: ObservableObject {
 
     private func currentBoxList() -> [String] {
         let recv = contacts.filter { !$0.official }.compactMap(\.recvBox)
-        return Array(Set(recv).union(pendingBoxes))
+        return Array(Set(recv).union(pendingBoxes).union(directoryBoxes))
     }
 
     private func refreshEventBoxes() {
@@ -806,6 +814,22 @@ final class ChatStore: ObservableObject {
         let priority = fastPeer ?? activePeer
         let peers = contacts.filter { !$0.official }
 
+        // Directory (add-by-ID) boxes are checked with no known sender first.
+        // A new searcher's first message is a PreKey message, which can only be
+        // attributed by peeking inside it.
+        for text in directoryBoxes {
+            if Task.isCancelled { return }
+            guard let box = try? Base64URL.decode(text), box.count == 32 else {
+                continue
+            }
+            guard let opened = try? await service.poll(
+                box: box, knownSender: nil, wait: 0
+            ) else { continue }
+            for message in opened {
+                await apply(message, receivedOn: text)
+            }
+        }
+
         // The open chat (or call peer) is checked first so its message never
         // waits behind other mailboxes.
         if let priority,
@@ -863,6 +887,7 @@ final class ChatStore: ObservableObject {
         lastSyncAt = Date()
         registerPushIfNeeded()
         announceProfileIfNeeded()
+        await publishDirectoryBundleIfNeeded()
         if pendingAvatar != nil {
             Task { await self.publishAvatarIfPossible() }
         }
@@ -944,6 +969,7 @@ final class ChatStore: ObservableObject {
                 return
             }
             if let name = text.n, !name.isEmpty,
+               contacts[index].nameOverridden != true,
                contacts[index].name != name {
                 contacts[index].name = name
                 scheduleSave()
@@ -980,6 +1006,7 @@ final class ChatStore: ObservableObject {
             ) else { return }
             var changed = false
             if let name = profile.n, !name.isEmpty,
+               contacts[index].nameOverridden != true,
                contacts[index].name != name {
                 contacts[index].name = name
                 changed = true
@@ -2162,6 +2189,17 @@ final class ChatStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Local display-name override; does not change the peer's own profile.
+    func renameContact(_ peerId: String, to rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 64,
+              let index = contacts.firstIndex(where: { $0.id == peerId }),
+              !contacts[index].official else { return }
+        contacts[index].name = name
+        contacts[index].nameOverridden = true
+        scheduleSave()
+    }
+
     func removeContact(_ peerId: String) {
         guard !(contacts.first { $0.id == peerId }?.official ?? false) else { return }
         discardMedia(messagesByPeer[peerId] ?? [])
@@ -2187,6 +2225,8 @@ final class ChatStore: ObservableObject {
         typingClearTasks.removeAll()
         lastTypingSent.removeAll()
         pendingBoxes.removeAll()
+        directoryBoxes.removeAll()
+        lastDirectoryPublishAt = nil
         callContacts.removeAll()
         pendingCallRecords.removeAll()
         pendingAvatar = nil
@@ -3138,6 +3178,76 @@ final class ChatStore: ObservableObject {
     /// cross-check id/tag/box, then X3DH. Without one (Simulator) it records the
     /// contact from the QR alone.
     @discardableResult
+    /// Publish the reusable signed-prekey bundle used by "add by user ID".
+    /// The bundle intentionally omits the one-time prekey so several people can
+    /// fetch the same directory entry without exhausting it.
+    func publishDirectoryBundleIfNeeded(force: Bool = false) async {
+        guard loaded, identityReady, let service = relayService() else { return }
+        if !force,
+           let last = lastDirectoryPublishAt,
+           Date().timeIntervalSince(last) < 600 { return }
+        if directoryBoxes.isEmpty {
+            directoryBoxes.insert(Base64URL.encode(Self.randomBytes(32)))
+            scheduleSave()
+        }
+        guard let boxText = directoryBoxes.first,
+              let box = try? Base64URL.decode(boxText), box.count == 32 else {
+            return
+        }
+        do {
+            let raw = try crypto.buildInviteBundle(
+                displayName: wireName.isEmpty ? "名前未設定" : wireName,
+                box: box
+            )
+            guard var material = try? PrekeyBundle.decode(raw) else { return }
+            material.opk = nil
+            let bundle = try JSONEncoder().encode(material)
+            let signature = try crypto.signDirectory(bundle)
+            try await service.publishDirectory(
+                uid: myId, bundle: bundle, signature: signature
+            )
+            lastDirectoryPublishAt = Date()
+            registerPushIfNeeded(force: true)
+        } catch {
+            // Directory is best-effort; QR/link invites still work.
+        }
+    }
+
+    /// Add a friend from the relay directory by their user ID.
+    func addFriend(
+        byId rawId: String, using transport: RelayTransport?
+    ) async throws -> Contact {
+        let id = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, id != myId else { throw InviteError.selfAdd }
+        if let existing = contact(id) { return existing }
+        guard let transport else { throw InviteError.malformed }
+        guard let found = try await RelayClient(transport: transport)
+            .fetchDirectory(uid: id) else {
+            throw InviteError.malformed
+        }
+        guard crypto.verifyDirectory(
+            found.bundle, signature: found.signature, identityId: id
+        ) else { throw InviteError.mismatchedIdentity }
+        let material = try PrekeyBundle.decode(found.bundle)
+        guard material.id == id else { throw InviteError.mismatchedIdentity }
+        try crypto.startSession(peerId: id, bundle: found.bundle)
+        let name = material.n.trimmingCharacters(in: .whitespacesAndNewlines)
+        let c = Contact(
+            id: id,
+            name: name.isEmpty ? "名前未設定" : name,
+            tag: material.tag,
+            box: material.box
+        )
+        contacts.append(c)
+        scheduleSave()
+        sendProfile(ProfileMessage(n: wireName, av: -1), to: c.id)
+        if let image = avatarProvider?() {
+            Task { await self.uploadAvatar(image, to: c.id) }
+        }
+        registerPushIfNeeded()
+        return c
+    }
+
     func addFriend(inviteText: String, using transport: RelayTransport? = nil) async throws -> Contact {
         var qr = try QRInvite.parse(inviteText)
         // A compact link carries only t and k; the sealed bundle supplies the
@@ -3216,6 +3326,9 @@ struct PendingGroupInvite: Identifiable {
 struct Contact: Identifiable, Hashable, Codable {
     let id: String          // base64url identity
     var name: String
+    /// Set when the user gave this contact a local display name; later profile
+    /// updates from the peer must not overwrite it.
+    var nameOverridden: Bool? = nil
     var lastMessage: String = ""
     var unread: Int = 0
     var official: Bool = false

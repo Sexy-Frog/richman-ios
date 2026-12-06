@@ -20,6 +20,9 @@ enum LocalStore {
         var groupMessages: [String: [ChatMessage]]
         var pendingBoxes: [String]
         var blocked: [String]
+        /// Reusable directory mailboxes for "add by user ID"; optional so
+        /// state written by 1.2.10 and earlier still decodes.
+        var directoryBoxes: [String]?
     }
 
     static var fileURL: URL {

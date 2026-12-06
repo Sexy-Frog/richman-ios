@@ -38,6 +38,43 @@ public final class RelayClient {
         return resp.body
     }
 
+    /// Publish a reusable directory prekey bundle for "add by user ID".
+    public func publishDirectory(
+        uid: String, bundle: Data, signature: Data
+    ) async throws {
+        let body = try jsonBody([
+            "uid": uid,
+            "b": Base64URL.encode(bundle),
+            "s": Base64URL.encode(signature),
+        ])
+        _ = try await postRaw(
+            "v1/directory/publish", body: body,
+            contentType: Self.jsonType
+        )
+    }
+
+    /// Fetch a directory prekey bundle and its identity signature.
+    public func fetchDirectory(
+        uid: String
+    ) async throws -> (bundle: Data, signature: Data)? {
+        let body = try jsonBody(["uid": uid])
+        do {
+            let resp = try await postRaw(
+                "v1/directory/get", body: body,
+                contentType: Self.jsonType
+            )
+            let obj = try jsonObject(resp.body)
+            guard let encoded = obj["b"] as? String,
+                  let sig = obj["s"] as? String else { return nil }
+            return (
+                try Base64URL.decode(encoded),
+                try Base64URL.decode(sig)
+            )
+        } catch RelayError.http(let status, _) where status == 404 {
+            return nil
+        }
+    }
+
     // MARK: Messages
 
     public func send(
