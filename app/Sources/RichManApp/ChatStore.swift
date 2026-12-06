@@ -910,9 +910,10 @@ final class ChatStore: ObservableObject {
             }
         }
         if !contacts.contains(where: { $0.id == opened.senderId }) {
-            // Only a text/first message or a profile hello may create a contact;
+            // A first text, photo/file or profile hello may create a contact;
             // receipts from a stranger must not appear as a chat.
-            guard opened.type == .text || opened.type == .profile else { return }
+            guard opened.type == .text || opened.type == .profile
+                || opened.type == .img || opened.type == .file else { return }
             contacts.append(
                 Contact(
                     id: opened.senderId,
