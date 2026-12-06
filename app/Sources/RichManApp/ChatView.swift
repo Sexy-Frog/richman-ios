@@ -1008,6 +1008,14 @@ private struct MessageBubble: View {
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(RM.onSurfaceVariant)
                 .accessibilityLabel("送信済み")
+        case .received:
+            HStack(spacing: -3) {
+                Image(systemName: "checkmark")
+                Image(systemName: "checkmark")
+            }
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(RM.onSurfaceVariant)
+            .accessibilityLabel("配信済み")
         case .read:
             HStack(spacing: -3) {
                 Image(systemName: "checkmark")

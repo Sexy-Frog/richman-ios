@@ -207,6 +207,8 @@ struct RootView: View {
                 applySecurityZoneIfNeeded()
             case .background:
                 PrivacyHygiene.scrub()
+                // Send the offline presence while the transport is still live.
+                store.broadcastPresence(false)
                 location.enterBackground()
                 privacyCover = true
                 backgroundedAt = Date()

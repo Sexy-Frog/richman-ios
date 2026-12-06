@@ -998,10 +998,12 @@ final class ChatStore: ObservableObject {
                 replyName: text.ren,
                 replyText: text.ret
             )
+            sendDeliveredReceipt(opened.senderId, mid: text.mid)
         case .img?:
             guard let image = try? JSONDecoder().decode(
                 ImageMessage.self, from: opened.payload
             ) else { return }
+            sendDeliveredReceipt(opened.senderId, mid: image.mid)
             await fetchMedia(
                 id: image.id, key: image.k, nonce: image.n,
                 peerId: opened.senderId, kind: .image,
@@ -1011,6 +1013,7 @@ final class ChatStore: ObservableObject {
             guard let file = try? JSONDecoder().decode(
                 FileMessage.self, from: opened.payload
             ) else { return }
+            sendDeliveredReceipt(opened.senderId, mid: file.mid)
             await fetchMedia(
                 id: file.id, key: file.k, nonce: file.n,
                 peerId: opened.senderId, kind: .file,
@@ -1325,6 +1328,12 @@ final class ChatStore: ObservableObject {
                 CallAudio.self, from: opened.payload
             ) else { return }
             onCallAudio?(opened.senderId, audio)
+        case .delivered?:
+            guard let receipt = try? JSONDecoder().decode(
+                DeliveredReceipt.self, from: opened.payload
+            ) else { return }
+            markMessagesReceived(opened.senderId, ids: receipt.ids)
+
         case .read?:
             guard let receipt = try? JSONDecoder().decode(
                 ReadReceipt.self, from: opened.payload
@@ -1404,6 +1413,10 @@ final class ChatStore: ObservableObject {
     func sendTyping(_ on: Bool, to peerId: String) {
         guard let contact = contact(peerId), !contact.official else { return }
         if on {
+            let enabled = UserDefaults.standard.object(
+                forKey: "rm.typing"
+            ) as? Bool ?? true
+            guard enabled else { return }
             if let last = lastTypingSent[peerId],
                Date().timeIntervalSince(last) < 2.5 { return }
             lastTypingSent[peerId] = Date()
@@ -1741,7 +1754,8 @@ final class ChatStore: ObservableObject {
             switch value {
             case .sent: return 0
             case .delivered: return 1
-            case .read: return 2
+            case .received: return 2
+            case .read: return 3
             }
         }
         guard rank(delivery) >= rank(list[index].delivery) else { return }
@@ -1819,6 +1833,21 @@ final class ChatStore: ObservableObject {
         for member in groups[index].memberIds {
             transmit(json, to: member, markMid: "", silent: true)
         }
+    }
+
+    private func markMessagesReceived(_ peerId: String, ids: [String]) {
+        guard !ids.isEmpty, var list = messagesByPeer[peerId] else { return }
+        let wanted = Set(ids)
+        var changed = false
+        for i in list.indices where list[i].mine && wanted.contains(list[i].id) {
+            if list[i].delivery == .sent || list[i].delivery == .delivered {
+                list[i].delivery = .received
+                changed = true
+            }
+        }
+        guard changed else { return }
+        messagesByPeer[peerId] = list
+        scheduleSave()
     }
 
     /// Apply the exact ids the peer acknowledged. Opening my own chat must
@@ -2095,8 +2124,19 @@ final class ChatStore: ObservableObject {
         sendReadReceipts(peerId)
     }
 
+    private func sendDeliveredReceipt(_ peerId: String, mid: String?) {
+        guard let mid, !mid.isEmpty,
+              let json = try? DeliveredReceipt(ids: [mid]).toPayloadJSON()
+        else { return }
+        transmit(json, to: peerId, markMid: "", silent: true)
+    }
+
     /// Ack the peer's inbound mids once (Android sends `{"t":"read","ids":[]}`).
     private func sendReadReceipts(_ peerId: String) {
+        let enabled = UserDefaults.standard.object(
+            forKey: "rm.readReceipts"
+        ) as? Bool ?? true
+        guard enabled else { return }
         let mids = (messagesByPeer[peerId] ?? [])
             .filter { !$0.mine }
             .compactMap(\.remoteId)
@@ -3413,7 +3453,7 @@ struct ChatMessage: Identifiable, Hashable, Codable {
     }
 
     enum Delivery: String, Hashable, Codable {
-        case sent, delivered, read
+        case sent, delivered, received, read
     }
 
     let id: String

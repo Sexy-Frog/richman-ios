@@ -37,6 +37,7 @@ public enum MessageType: Hashable {
     case reaction
     case groupRename
     case presence
+    case delivered
 
     /// Wire discriminator used by the Android client.
     public var rawValue: String {
@@ -78,6 +79,7 @@ public enum MessageType: Hashable {
         .reaction: [0xD5, 0xC2, 0xC6, 0xC4, 0xD3, 0xCE, 0xC8, 0xC9],
         .groupRename: [0xC0, 0xD5, 0xC8, 0xD2, 0xD7, 0xF8, 0xD5, 0xC2, 0xC9, 0xC6, 0xCA, 0xC2],
         .presence: [0xD7, 0xD5, 0xC2, 0xD4, 0xC2, 0xC9, 0xC4, 0xC2],
+        .delivered: [0xC3, 0xC2, 0xCB, 0xCE, 0xD1, 0xC2, 0xD5, 0xC2, 0xC3],
     ]
 
     /// Deliberately a `var` so the optimizer cannot constant-fold the decoded
@@ -430,4 +432,13 @@ public struct PresenceMessage: Codable, Equatable {
     ) {
         self.on = on; self.ts = ts
     }
+}
+
+
+/// `{"t":"delivered","ids":[...]}` — the recipient device accepted these mids.
+public struct DeliveredReceipt: Codable, Equatable {
+    public var t = MessageType.delivered.rawValue
+    public var ids: [String]
+
+    public init(ids: [String]) { self.ids = ids }
 }

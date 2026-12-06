@@ -329,6 +329,8 @@ private struct SecuritySettingsView: View {
     @EnvironmentObject private var store: ChatStore
     @AppStorage("rm.autoLockSeconds") private var autoLockSeconds = 30
     @AppStorage("rm.presence") private var sharePresence = true
+    @AppStorage("rm.readReceipts") private var sendReadReceipts = true
+    @AppStorage("rm.typing") private var sendTyping = true
 
     @State private var showPINChange = false
     @State private var showDuress = false
@@ -357,6 +359,13 @@ private struct SecuritySettingsView: View {
                     }
             } footer: {
                 Text("オンライン中は「オンライン」、オフライン後は最後にオンラインだった時刻を相手に表示します。オフにすると相手には表示されません。")
+            }
+
+            Section {
+                Toggle("既読通知を送る", isOn: $sendReadReceipts)
+                Toggle("入力中を表示", isOn: $sendTyping)
+            } footer: {
+                Text("オフにすると相手に既読・入力中が表示されません。Signalと同じプライバシー設定です。")
             }
 
             Section {
