@@ -382,6 +382,7 @@ struct GroupChatView: View {
         GroupBubble(
             message: message,
             mentioned: message.mentions?.contains(store.myId) == true,
+            timerOn: ttlSeconds > 0,
             onReply: handleReply,
             onDelete: { store.deleteGroupMessage($0, in: group.id) },
             onDeleteEveryone: { store.deleteGroupMessage($0, in: group.id, everyone: true) }
@@ -532,6 +533,7 @@ private struct MentionCandidate: Identifiable {
 private struct GroupBubble: View {
     let message: ChatMessage
     let mentioned: Bool
+    var timerOn: Bool = false
     let onReply: (ChatMessage) -> Void
     let onDelete: (ChatMessage) -> Void
     let onDeleteEveryone: (ChatMessage) -> Void
@@ -624,6 +626,12 @@ private struct GroupBubble: View {
             Text(ChatTime.label(message.ts))
                 .font(.system(size: 12))
                 .foregroundStyle(stampColor)
+            if timerOn {
+                Image(systemName: "timer")
+                    .font(.system(size: 11))
+                    .foregroundStyle(stampColor)
+                    .accessibilityLabel("消えるメッセージ")
+            }
             if message.mine { deliveryMark }
         }
     }

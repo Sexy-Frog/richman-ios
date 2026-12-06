@@ -373,6 +373,7 @@ struct ChatView: View {
             MessageBubble(
                 message: message,
                 replyPreview: replyPreview(for: message),
+                timerOn: ttlSeconds > 0,
                 onReply: handleReply,
                 onDelete: { store.deleteMessage($0, in: contact.id, everyone: false) },
                 onDeleteEveryone: { store.deleteMessage($0, in: contact.id, everyone: true) },
@@ -884,6 +885,7 @@ private struct ImagePreview: Identifiable {
 private struct MessageBubble: View {
     let message: ChatMessage
     let replyPreview: String?
+    var timerOn: Bool = false
     let onReply: (ChatMessage) -> Void
     let onDelete: (ChatMessage) -> Void
     let onDeleteEveryone: (ChatMessage) -> Void
@@ -1038,6 +1040,12 @@ private struct MessageBubble: View {
             Text(ChatTime.label(message.ts))
                 .font(.system(size: 12))
                 .foregroundStyle(stampColor)
+            if timerOn {
+                Image(systemName: "timer")
+                    .font(.system(size: 11))
+                    .foregroundStyle(stampColor)
+                    .accessibilityLabel("消えるメッセージ")
+            }
             if message.mine { deliveryMark }
         }
     }
