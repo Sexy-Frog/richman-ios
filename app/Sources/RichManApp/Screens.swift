@@ -289,6 +289,7 @@ private struct ChatPeekPopup: View {
         )
     }
     private var muted: Bool { store.isMuted(contact.id) }
+    @State private var showMuteOptions = false
 
     var body: some View {
         ZStack {
@@ -331,8 +332,11 @@ private struct ChatPeekPopup: View {
                     muted ? "通知をオン" : "通知オフ",
                     muted ? "bell" : "bell.slash"
                 ) {
-                    store.setMuted(contact.id, !muted)
-                    onClose()
+                    if muted {
+                        store.mute(contact.id, for: 0)
+                    } else {
+                        showMuteOptions = true
+                    }
                 }
                 actionRow("既読にする", "envelope.open") {
                     store.markRead(contact.id)
@@ -351,6 +355,20 @@ private struct ChatPeekPopup: View {
                 }
             }
             .frame(maxWidth: 352)
+            .confirmationDialog(
+                "通知をオフにする期間",
+                isPresented: $showMuteOptions,
+                titleVisibility: .visible
+            ) {
+                Button("1時間") { mute(3600) }
+                Button("8時間") { mute(8 * 3600) }
+                Button("1日") { mute(86_400) }
+                Button("1週間") { mute(7 * 86_400) }
+                Button("常に") { mute(nil) }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("ミュート中もメッセージは届きます。")
+            }
             .background(RM.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .shadow(color: .black.opacity(0.25), radius: 30, y: 12)
             .padding(.horizontal, 18)
@@ -385,6 +403,11 @@ private struct ChatPeekPopup: View {
             .accessibilityLabel("閉じる")
         }
         .padding(14)
+    }
+
+    private func mute(_ interval: TimeInterval?) {
+        store.mute(contact.id, for: interval)
+        onClose()
     }
 
     private func actionRow(

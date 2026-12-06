@@ -180,6 +180,12 @@ struct ChatView: View {
                                     .foregroundStyle(RM.primary)
                                     .accessibilityLabel("安全番号を確認済み")
                             }
+                            if store.isMuted(contact.id) {
+                                Image(systemName: "bell.slash.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityLabel("ミュート中")
+                            }
                         }
                         TimelineView(.periodic(from: .now, by: 30)) { context in
                             Text(store.isTyping(contact.id)
@@ -244,6 +250,26 @@ struct ChatView: View {
                         }
                         Button("トーク内を検索", systemImage: "magnifyingglass") {
                             showSearch = true
+                        }
+                        Menu {
+                            Button("1時間") { store.mute(contact.id, for: 3600) }
+                            Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
+                            Button("1日") { store.mute(contact.id, for: 86_400) }
+                            Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
+                            Button("常に") { store.mute(contact.id, for: nil) }
+                            if store.isMuted(contact.id) {
+                                Divider()
+                                Button("ミュートを解除") {
+                                    store.mute(contact.id, for: 0)
+                                }
+                            }
+                        } label: {
+                            Label(
+                                store.isMuted(contact.id)
+                                    ? "通知オフ（ミュート中）" : "通知オフ",
+                                systemImage: store.isMuted(contact.id)
+                                    ? "bell.slash" : "bell"
+                            )
                         }
                         Button("通報", systemImage: "flag", role: .destructive) {
                             showReport = true

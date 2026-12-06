@@ -53,6 +53,9 @@ final class ChatStore: ObservableObject {
     private var lastPushRegisterAt = Date.distantPast
     /// Per-conversation mute and "hidden from Talks" flags (UserDefaults).
     @Published private(set) var mutedIds: Set<String> = []
+    /// Timed mutes (Signal's 1時間 / 8時間 / 1日 / 1週間). Past entries stop
+    /// suppressing notifications but are kept for the settings row to read.
+    @Published private(set) var muteUntil: [String: Date] = [:]
     @Published private(set) var hiddenIds: Set<String> = []
     private let blockedKey = "rm.blocked"
     private let mutedKey = "rm.muted"
@@ -108,6 +111,15 @@ final class ChatStore: ObservableObject {
         }
         if let saved = UserDefaults.standard.stringArray(forKey: mutedKey) {
             self.mutedIds = Set(saved)
+        }
+        if let raw = UserDefaults.standard.dictionary(forKey: "rm.muteUntil") {
+            var parsed: [String: Date] = [:]
+            for (key, value) in raw {
+                if let seconds = value as? Double, seconds > 0 {
+                    parsed[key] = Date(timeIntervalSince1970: seconds)
+                }
+            }
+            self.muteUntil = parsed
         }
         if let saved = UserDefaults.standard.stringArray(forKey: hiddenKey) {
             self.hiddenIds = Set(saved)
@@ -1435,11 +1447,58 @@ final class ChatStore: ObservableObject {
         scheduleSave()
     }
 
-    func isMuted(_ id: String) -> Bool { mutedIds.contains(id) }
+    func isMuted(_ id: String) -> Bool {
+        if mutedIds.contains(id) { return true }
+        if let until = muteUntil[id] { return until > Date() }
+        return false
+    }
 
     func setMuted(_ id: String, _ muted: Bool) {
-        if muted { mutedIds.insert(id) } else { mutedIds.remove(id) }
+        if muted {
+            mutedIds.insert(id)
+            muteUntil[id] = nil
+        } else {
+            mutedIds.remove(id)
+            muteUntil[id] = nil
+        }
+        persistMute()
+    }
+
+    /// `interval == nil` mutes permanently, matching Signal's 「常に」.
+    /// A non-positive interval clears the mute.
+    func mute(_ id: String, for interval: TimeInterval?) {
+        if let interval {
+            guard interval > 0 else {
+                mutedIds.remove(id)
+                muteUntil[id] = nil
+                persistMute()
+                return
+            }
+            mutedIds.remove(id)
+            muteUntil[id] = Date().addingTimeInterval(interval)
+        } else {
+            mutedIds.insert(id)
+            muteUntil[id] = nil
+        }
+        persistMute()
+    }
+
+    /// Remaining time for the settings row, nil when unmuted or permanent.
+    func muteRemaining(_ id: String) -> TimeInterval? {
+        guard !mutedIds.contains(id), let until = muteUntil[id] else {
+            return nil
+        }
+        let remaining = until.timeIntervalSinceNow
+        return remaining > 0 ? remaining : nil
+    }
+
+    private func persistMute() {
         UserDefaults.standard.set(Array(mutedIds), forKey: mutedKey)
+        var raw: [String: Double] = [:]
+        for (key, date) in muteUntil {
+            raw[key] = date.timeIntervalSince1970
+        }
+        UserDefaults.standard.set(raw, forKey: "rm.muteUntil")
     }
 
     func isHidden(_ id: String) -> Bool { hiddenIds.contains(id) }
