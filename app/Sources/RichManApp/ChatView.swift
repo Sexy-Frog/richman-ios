@@ -1019,14 +1019,14 @@ private struct MessageBubble: View {
                 .foregroundStyle(stampColor)
         } else if message.delivery == .sent {
             Image(systemName: "checkmark")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(stampColor)
         } else {
             HStack(spacing: -3) {
                 Image(systemName: "checkmark")
                 Image(systemName: "checkmark")
             }
-            .font(.system(size: 10, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(stampColor)
         }
     }
@@ -1036,7 +1036,7 @@ private struct MessageBubble: View {
     private var footerRow: some View {
         HStack(spacing: 4) {
             Text(ChatTime.label(message.ts))
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(stampColor)
             if message.mine { deliveryMark }
         }

@@ -604,10 +604,10 @@ private struct GroupBubble: View {
         Group {
             if message.delivery == .sent, message.relayAcceptedAt == nil {
                 Image(systemName: "clock")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
             } else if message.delivery == .sent {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
             } else {
                 HStack(spacing: -3) {
                     Image(systemName: "checkmark")
@@ -622,7 +622,7 @@ private struct GroupBubble: View {
     private var footerRow: some View {
         HStack(spacing: 4) {
             Text(ChatTime.label(message.ts))
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(stampColor)
             if message.mine { deliveryMark }
         }
