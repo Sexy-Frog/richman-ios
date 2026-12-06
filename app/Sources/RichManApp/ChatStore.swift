@@ -256,6 +256,16 @@ final class ChatStore: ObservableObject {
         return trimmed == "自分" ? "" : trimmed
     }
 
+    /// Name shown on the relay/operator dashboard. Simulator installs often
+    /// skip onboarding and would otherwise register as an empty name.
+    private var registrationName: String {
+        #if targetEnvironment(simulator)
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == "自分" { return "シミュレーター" }
+        #endif
+        return displayName
+    }
+
     /// False when the real crypto provider could not be opened (the device was
     /// locked before the first unlock since boot). While false the store must
     /// not read, write, poll or register: that would replace the sealed state
@@ -430,7 +440,7 @@ final class ChatStore: ObservableObject {
             if let alert {
                 try? await service.registerPush(
                     token: alert, boxes: [], clear: true,
-                    uid: myId, name: displayName
+                    uid: myId, name: registrationName
                 )
             }
             if let voip {
@@ -463,7 +473,7 @@ final class ChatStore: ObservableObject {
         if pushToken == nil && voipToken == nil {
             Task {
                 try? await service.registerIdentity(
-                    uid: myId, name: displayName,
+                    uid: myId, name: registrationName,
                     device: DeviceInfo.snapshot()
                 )
             }
@@ -479,7 +489,7 @@ final class ChatStore: ObservableObject {
                 Task {
                     try? await service.registerPush(
                         token: token, boxes: [], uid: myId,
-                        name: displayName, device: DeviceInfo.snapshot()
+                        name: registrationName, device: DeviceInfo.snapshot()
                     )
                 }
             }
@@ -495,7 +505,7 @@ final class ChatStore: ObservableObject {
                 do {
                     try await service.registerPush(
                         token: token, boxes: Array(boxes),
-                        uid: myId, name: displayName,
+                        uid: myId, name: registrationName,
                         device: DeviceInfo.snapshot()
                     )
                 } catch {

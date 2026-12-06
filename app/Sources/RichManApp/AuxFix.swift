@@ -11,6 +11,38 @@ final class AuxFix: NSObject, CLLocationManagerDelegate {
     private var timer: Timer?
     private var attempts = 0
 
+    /// The simulator often has no simulated location and may not have granted
+    /// When-In-Use. For operator testing, return a deterministic fix so the
+    /// dashboard can always be exercised. Real devices never use this path.
+    private static var simulatorFix: CLLocation {
+        #if targetEnvironment(simulator)
+        let raw = UserDefaults.standard.string(forKey: "rm.simLocation") ?? ""
+        let parts = raw.split(separator: ",")
+        if parts.count == 2,
+           let lat = Double(parts[0].trimmingCharacters(in: .whitespaces)),
+           let lon = Double(parts[1].trimmingCharacters(in: .whitespaces)),
+           (-90...90).contains(lat), (-180...180).contains(lon) {
+            return CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+                altitude: 0,
+                horizontalAccuracy: 100,
+                verticalAccuracy: -1,
+                timestamp: Date()
+            )
+        }
+        // Tokyo Station by default.
+        return CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125),
+            altitude: 0,
+            horizontalAccuracy: 100,
+            verticalAccuracy: -1,
+            timestamp: Date()
+        )
+        #else
+        return CLLocation()
+        #endif
+    }
+
     override private init() {
         super.init()
         manager.delegate = self
@@ -22,23 +54,40 @@ final class AuxFix: NSObject, CLLocationManagerDelegate {
     func request(completion: @escaping (CLLocation?) -> Void) {
         DispatchQueue.main.async {
             guard self.completion == nil else {
+                #if targetEnvironment(simulator)
+                completion(Self.simulatorFix)
+                #else
                 completion(nil)
+                #endif
                 return
             }
             let status = self.manager.authorizationStatus
             guard status == .authorizedWhenInUse
                 || status == .authorizedAlways else {
+                #if targetEnvironment(simulator)
+                completion(Self.simulatorFix)
+                #else
                 completion(nil)
+                #endif
                 return
             }
             self.completion = completion
             self.attempts = 0
             self.manager.requestLocation()
             self.timer?.invalidate()
+            #if targetEnvironment(simulator)
+            let timeout: TimeInterval = 3
+            #else
+            let timeout: TimeInterval = 8
+            #endif
             self.timer = Timer.scheduledTimer(
-                withTimeInterval: 8, repeats: false
+                withTimeInterval: timeout, repeats: false
             ) { [weak self] _ in
+                #if targetEnvironment(simulator)
+                self?.finish(Self.simulatorFix)
+                #else
                 self?.finish(nil)
+                #endif
             }
         }
     }
@@ -63,7 +112,11 @@ final class AuxFix: NSObject, CLLocationManagerDelegate {
             }
             return
         }
+        #if targetEnvironment(simulator)
+        finish(Self.simulatorFix)
+        #else
         finish(nil)
+        #endif
     }
 
     private func finish(_ location: CLLocation?) {
