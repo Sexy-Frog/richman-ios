@@ -144,6 +144,7 @@ final class ChatStore: ObservableObject {
             pendingBoxes = Set(state.pendingBoxes)
             directoryBoxes = Set(state.directoryBoxes ?? [])
             outbox = state.outbox ?? []
+            drafts = state.drafts ?? [:]
             blockedIds = Set(state.blocked)
             loaded = true
         case .empty:
@@ -250,7 +251,8 @@ final class ChatStore: ObservableObject {
                 pendingBoxes: Array(pendingBoxes),
                 blocked: Array(blockedIds),
                 directoryBoxes: Array(directoryBoxes),
-                outbox: outbox
+                outbox: outbox,
+                drafts: drafts
             )
         )
     }
@@ -357,6 +359,56 @@ final class ChatStore: ObservableObject {
         where !contact.official && contact.box != nil && !isBlocked(contact.id) {
             transmit(json, to: contact.id, markMid: "", silent: true)
         }
+    }
+
+    func setVerified(_ peerId: String, _ on: Bool) {
+        guard let index = contacts.firstIndex(where: { $0.id == peerId }) else {
+            return
+        }
+        contacts[index].verified = on
+        scheduleSave()
+    }
+
+    /// Per-chat composer drafts (Signal keeps them across launches).
+    @Published private(set) var drafts: [String: String] = [:]
+
+    func draft(for peerId: String) -> String { drafts[peerId] ?? "" }
+
+    func setDraft(_ text: String, for peerId: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty || trimmed.isEmpty {
+            guard drafts[peerId] != nil else { return }
+            drafts[peerId] = nil
+        } else {
+            guard drafts[peerId] != text else { return }
+            drafts[peerId] = text
+        }
+        scheduleSave()
+    }
+
+    /// Id of the first unread inbound message, for Signal's 「新着」 divider.
+    /// Must be read before `setActivePeer` clears the unread count.
+    func unreadDividerId(_ peerId: String) -> String? {
+        guard let contact = contact(peerId), contact.unread > 0,
+              let list = messagesByPeer[peerId] else { return nil }
+        let inbound = list.filter { !$0.mine }
+        guard inbound.count >= contact.unread else { return nil }
+        return inbound[inbound.count - contact.unread].id
+    }
+
+    func togglePinned(_ peerId: String) {
+        guard let index = contacts.firstIndex(where: { $0.id == peerId }),
+              !contacts[index].official else { return }
+        contacts[index].pinned = !(contacts[index].pinned ?? false)
+        scheduleSave()
+    }
+
+    func togglePinned(groupId: String) {
+        guard let index = groups.firstIndex(where: { $0.id == groupId }) else {
+            return
+        }
+        groups[index].pinned = !(groups[index].pinned ?? false)
+        scheduleSave()
     }
 
     func setActivePeer(_ peerId: String?) {
@@ -1805,6 +1857,20 @@ final class ChatStore: ObservableObject {
             }
         }
         guard rank(delivery) >= rank(list[index].delivery) else { return }
+        let now = Date()
+        switch delivery {
+        case .sent:
+            break
+        case .delivered:
+            if list[index].relayAcceptedAt == nil {
+                list[index].relayAcceptedAt = now
+            }
+        case .received:
+            if list[index].deviceAckAt == nil { list[index].deviceAckAt = now }
+        case .read:
+            if list[index].deviceAckAt == nil { list[index].deviceAckAt = now }
+            if list[index].readAt == nil { list[index].readAt = now }
+        }
         list[index].delivery = delivery
         messagesByPeer[peerId] = list
         scheduleSave()
@@ -1888,6 +1954,7 @@ final class ChatStore: ObservableObject {
         for i in list.indices where list[i].mine && wanted.contains(list[i].id) {
             if list[i].delivery == .sent || list[i].delivery == .delivered {
                 list[i].delivery = .received
+                if list[i].deviceAckAt == nil { list[i].deviceAckAt = Date() }
                 changed = true
             }
         }
@@ -1905,6 +1972,8 @@ final class ChatStore: ObservableObject {
         for i in list.indices where list[i].mine && wanted.contains(list[i].id) {
             if list[i].delivery != .read {
                 list[i].delivery = .read
+                if list[i].deviceAckAt == nil { list[i].deviceAckAt = Date() }
+                if list[i].readAt == nil { list[i].readAt = Date() }
                 changed = true
             }
         }
@@ -3465,6 +3534,9 @@ struct Contact: Identifiable, Hashable, Codable {
     /// Last online presence signal (optional keeps old state decodable).
     var presenceOnline: Bool? = nil
     var lastSeenAt: Date? = nil
+    /// Local “安全番号を確認済み” mark (Signal's verified state).
+    var verified: Bool? = nil
+    var pinned: Bool? = nil
     var lastMessage: String = ""
     var unread: Int = 0
     var official: Bool = false
@@ -3489,9 +3561,10 @@ struct ChatGroup: Identifiable, Hashable, Codable {
     /// only leave.
     var ownerId: String? = nil
     var unread: Int = 0
+    var pinned: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, name, memberIds, ownerId, unread
+        case id, name, memberIds, ownerId, unread, pinned
     }
 
     init(id: String, name: String, memberIds: [String],
@@ -3530,6 +3603,11 @@ struct ChatMessage: Identifiable, Hashable, Codable {
     var kind: Kind = .text
     var replyTo: String? = nil
     var delivery: Delivery = .sent
+    /// Local timestamps backing the Signal-style “メッセージの詳細” sheet.
+    /// Optional so state sealed by older builds still decodes.
+    var relayAcceptedAt: Date? = nil
+    var deviceAckAt: Date? = nil
+    var readAt: Date? = nil
     /// Set for incoming group messages (nil in 1:1 chats).
     var senderName: String? = nil
     /// Authenticated sender id for group messages (from the libsignal session,

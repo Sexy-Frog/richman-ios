@@ -23,6 +23,11 @@ struct ChatView: View {
     @State private var showProfile = false
     @State private var showRename = false
     @State private var renameName = ""
+    @State private var showSafety = false
+    @State private var infoMessage: ChatMessage?
+    @State private var unreadDivider: String?
+    @State private var showSearch = false
+    @State private var scrollTarget: String?
     @State private var confirmRemove = false
     @State private var showPhotos = false
     @State private var showFiles = false
@@ -55,6 +60,9 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { pair in
+                            if let unreadDivider, pair.element.id == unreadDivider {
+                                unreadDividerRow
+                            }
                             chatRow(pair.element, index: pair.offset)
                         }
                         if store.isTyping(contact.id) {
@@ -104,6 +112,13 @@ struct ChatView: View {
                         proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
+                .onChange(of: scrollTarget) { _, target in
+                    guard let target else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                    scrollTarget = nil
+                }
                 .defaultScrollAnchor(.bottom)
                 .onPreferenceChange(BubbleFrameKey.self) {
                     bubbleGeometry.frames = $0
@@ -122,6 +137,9 @@ struct ChatView: View {
         .navigationTitle(contactDisplayName)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            // Capture the divider before the unread counter is cleared.
+            unreadDivider = store.unreadDividerId(contact.id)
+            draft = store.draft(for: contact.id)
             store.setActivePeer(contact.id)
             ttlSeconds = store.ttl(for: contact.id)
             store.purgeExpired(contact.id)
@@ -129,6 +147,18 @@ struct ChatView: View {
         .onDisappear {
             store.sendTyping(false, to: contact.id)
             store.setActivePeer(nil)
+        }
+        .onChange(of: draft) { _, text in
+            store.setDraft(text, for: contact.id)
+        }
+        .sheet(item: $infoMessage) { message in
+            MessageInfoSheet(message: message, peerName: contactDisplayName)
+        }
+        .sheet(isPresented: $showSearch) {
+            ChatSearchView(messages: messages, peerName: contactDisplayName) { id in
+                scrollTarget = id
+                showSearch = false
+            }
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -144,6 +174,11 @@ struct ChatView: View {
                                 Image(systemName: "checkmark.seal.fill")
                                     .font(.caption)
                                     .foregroundStyle(RM.primary)
+                            } else if contact.verified == true {
+                                Image(systemName: "checkmark.shield.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(RM.primary)
+                                    .accessibilityLabel("安全番号を確認済み")
                             }
                         }
                         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -190,6 +225,25 @@ struct ChatView: View {
                         Button("名前を変更", systemImage: "pencil") {
                             renameName = contactDisplayName
                             showRename = true
+                        }
+                        if !isOfficial {
+                            Button("安全番号を確認", systemImage: "checkmark.shield") {
+                                showSafety = true
+                            }
+                            Button(
+                                contact.verified == true
+                                    ? "確認済みを取り消す"
+                                    : "確認済みにする",
+                                systemImage: contact.verified == true
+                                    ? "shield.slash" : "checkmark.shield.fill"
+                            ) {
+                                store.setVerified(
+                                    contact.id, contact.verified != true
+                                )
+                            }
+                        }
+                        Button("トーク内を検索", systemImage: "magnifyingglass") {
+                            showSearch = true
                         }
                         Button("通報", systemImage: "flag", role: .destructive) {
                             showReport = true
@@ -269,6 +323,13 @@ struct ChatView: View {
                 store.renameContact(contact.id, to: renameName)
             }
             Button("キャンセル", role: .cancel) {}
+        }
+        .sheet(isPresented: $showSafety) {
+            SafetyNumberView(
+                myId: store.myId,
+                peerId: contact.id,
+                peerName: contactDisplayName
+            )
         }
         .sheet(isPresented: $showTTL, onDismiss: {
             store.setTTL(ttlSeconds, for: contact.id)
@@ -351,6 +412,21 @@ struct ChatView: View {
         .accessibilityLabel("相手が入力中です")
     }
 
+    private var unreadDividerRow: some View {
+        HStack(spacing: 8) {
+            Rectangle()
+                .fill(RM.primary.opacity(0.5))
+                .frame(height: 1)
+            Text("新着メッセージ")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(RM.primary)
+            Rectangle()
+                .fill(RM.primary.opacity(0.5))
+                .frame(height: 1)
+        }
+        .padding(.vertical, 4)
+    }
+
     @ViewBuilder
     private func chatRow(_ message: ChatMessage, index: Int) -> some View {
         if index == 0 ||
@@ -386,7 +462,8 @@ struct ChatView: View {
                     if let emoji = store.myReaction(on: message) {
                         store.toggleReaction(emoji, on: message, in: contact.id)
                     }
-                }
+                },
+                onInfo: { infoMessage = $0 }
             )
             .id(message.id)
         }
@@ -692,6 +769,7 @@ private struct MessageBubble: View {
     let myReaction: String?
     let onReact: (String) -> Void
     let onRemoveReaction: () -> Void
+    let onInfo: (ChatMessage) -> Void
 
     private static let reactionEmojis = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
 
@@ -760,6 +838,11 @@ private struct MessageBubble: View {
             if message.kind == .file, let name = message.mediaName {
                 ShareLink(item: MediaStore.fileURL(named: name)) {
                     Label("ファイルを共有", systemImage: "square.and.arrow.up")
+                }
+            }
+            if message.mine, message.kind == .text {
+                Button("メッセージの詳細", systemImage: "info.circle") {
+                    onInfo(message)
                 }
             }
             Button("この端末から削除", systemImage: "trash", role: .destructive) {
@@ -1191,5 +1274,190 @@ private struct TypingDots: View {
             }
         }
         .onAppear { pulse = true }
+    }
+}
+
+
+/// Signal-style “メッセージの詳細”: every delivery milestone with the local
+/// time it happened. Timestamps are captured when the receipt is applied, so
+/// they survive relaunches and are never recomputed from the clock.
+private struct MessageInfoSheet: View {
+    let message: ChatMessage
+    let peerName: String
+    @Environment(\.dismiss) private var dismiss
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.dateFormat = "M月d日(E) HH:mm:ss"
+        return f
+    }()
+
+    private func stamp(_ date: Date?) -> String {
+        guard let date else { return "—" }
+        return Self.formatter.string(from: date)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Spacer()
+                        Text(message.body)
+                            .font(.system(size: 15))
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                RM.primary.opacity(0.16),
+                                in: RoundedRectangle(cornerRadius: 14)
+                            )
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
+                }
+
+                Section {
+                    row("送信", "paperplane", stamp(message.ts))
+                    row("配信済み（サーバー）", "checkmark", stamp(message.relayAcceptedAt))
+                    row("相手の端末に到着", "checkmark.circle", stamp(message.deviceAckAt))
+                    row("既読", "checkmark.circle.fill", stamp(message.readAt))
+                } header: {
+                    Text("配信状況")
+                } footer: {
+                    Text(message.readAt == nil
+                         ? "\(peerName)がトークを開くと既読の時刻が記録されます。相手が既読通知をオフにしている場合は表示されません。"
+                         : "すべての配信状況が確認できました。")
+                }
+
+                Section {
+                    row("メッセージID", "number", String(message.id.prefix(8)))
+                    row("暗号化", "lock.shield", "エンドツーエンド")
+                }
+            }
+            .navigationTitle("メッセージの詳細")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ icon: String, _ value: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.footnote)
+                .foregroundStyle(RM.primary)
+                .frame(width: 20)
+            Text(title)
+                .font(.subheadline)
+            Spacer()
+            Text(value)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+
+/// Signal-style in-conversation search. Results are newest-first and tapping a
+/// hit scrolls the transcript to that message.
+private struct ChatSearchView: View {
+    let messages: [ChatMessage]
+    let peerName: String
+    let onSelect: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @FocusState private var focused: Bool
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ja_JP")
+        f.dateFormat = "M/d HH:mm"
+        return f
+    }()
+
+    private var results: [ChatMessage] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        return messages
+            .filter { $0.kind == .text && $0.system != true }
+            .filter { $0.body.localizedCaseInsensitiveContains(needle) }
+            .sorted { $0.ts > $1.ts }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("メッセージを検索", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10)
+                .background(RM.surfaceVariant, in: RoundedRectangle(cornerRadius: 12))
+                .padding(12)
+
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ContentUnavailableView(
+                        "トーク内を検索",
+                        systemImage: "magnifyingglass",
+                        description: Text("\(peerName)とのメッセージから探します。")
+                    )
+                } else if results.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    List(results) { message in
+                        Button {
+                            onSelect(message.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(message.mine ? "自分" : peerName)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(RM.primary)
+                                    Spacer()
+                                    Text(Self.dayFormatter.string(from: message.ts))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(message.body)
+                                    .font(.subheadline)
+                                    .foregroundStyle(RM.onSurface)
+                                    .lineLimit(2)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("検索")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+            .onAppear { focused = true }
+        }
     }
 }

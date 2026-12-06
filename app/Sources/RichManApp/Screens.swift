@@ -8,6 +8,7 @@ struct TalksView: View {
     @State private var path = NavigationPath()
     @State private var showCreateGroup = false
     @State private var peek: Contact?
+    @State private var query = ""
 
     private var visibleGroups: [ChatGroup] {
         store.groups.filter { !store.isHidden($0.id) }
@@ -24,6 +25,7 @@ struct TalksView: View {
                 TalkItem(
                     id: "g:" + group.id,
                     date: store.messages(forGroup: group.id).last?.ts ?? .distantPast,
+                    pinned: group.pinned ?? false,
                     kind: .group(group)
                 )
             )
@@ -33,11 +35,26 @@ struct TalksView: View {
                 TalkItem(
                     id: "c:" + contact.id,
                     date: store.messages(for: contact.id).last?.ts ?? .distantPast,
+                    pinned: contact.pinned ?? false,
                     kind: .contact(contact)
                 )
             )
         }
-        return items.sorted { $0.date > $1.date }
+        let sorted = items.sorted {
+            if $0.pinned != $1.pinned { return $0.pinned && !$1.pinned }
+            return $0.date > $1.date
+        }
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return sorted }
+        return sorted.filter { item in
+            switch item.kind {
+            case .contact(let contact):
+                return contact.name.localizedCaseInsensitiveContains(needle)
+                    || contact.lastMessage.localizedCaseInsensitiveContains(needle)
+            case .group(let group):
+                return group.name.localizedCaseInsensitiveContains(needle)
+            }
+        }
     }
 
     var body: some View {
@@ -91,6 +108,7 @@ struct TalksView: View {
             }
             .navigationTitle("トーク")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "トークを検索")
             .overlay(alignment: .bottomTrailing) {
                 FABButton(label: "グループを作成") { showCreateGroup = true }
             }
@@ -131,6 +149,16 @@ struct TalksView: View {
                 .onTapGesture { path.append(group) }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button {
+                        store.togglePinned(groupId: group.id)
+                    } label: {
+                        Label(
+                            group.pinned == true ? "ピン解除" : "ピン留め",
+                            systemImage: group.pinned == true
+                                ? "pin.slash" : "pin"
+                        )
+                    }
+                    .tint(.orange)
+                    Button {
                         store.setHidden(group.id, true)
                     } label: {
                         Label("非表示", systemImage: "eye.slash")
@@ -150,7 +178,9 @@ struct TalksView: View {
         case .contact(let contact):
             ContactRow(
                 contact: contact,
-                typing: store.isTyping(contact.id)
+                typing: store.isTyping(contact.id),
+                draft: store.draft(for: contact.id),
+                muted: store.isMuted(contact.id)
             )
             .contentShape(Rectangle())
             .onTapGesture { path.append(contact) }
@@ -159,6 +189,16 @@ struct TalksView: View {
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !contact.official {
+                    Button {
+                        store.togglePinned(contact.id)
+                    } label: {
+                        Label(
+                            contact.pinned == true ? "ピン解除" : "ピン留め",
+                            systemImage: contact.pinned == true
+                                ? "pin.slash" : "pin"
+                        )
+                    }
+                    .tint(.orange)
                     Button {
                         store.setHidden(contact.id, true)
                     } label: {
@@ -229,6 +269,7 @@ private struct TalkItem: Identifiable {
 
     let id: String
     let date: Date
+    let pinned: Bool
     let kind: Kind
 }
 
@@ -382,6 +423,8 @@ private struct ChatPeekPopup: View {
 private struct ContactRow: View {
     let contact: Contact
     var typing: Bool = false
+    var draft: String = ""
+    var muted: Bool = false
     var body: some View {
         HStack(spacing: 12) {
             if contact.official {
@@ -409,6 +452,12 @@ private struct ContactRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(contact.name).font(.body.weight(.semibold))
+                    if contact.pinned == true {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("ピン留め")
+                    }
                     if contact.official {
                         Text("公式")
                             .font(.caption2.weight(.bold))
@@ -418,7 +467,16 @@ private struct ContactRow: View {
                             .background(RM.primary.opacity(0.12), in: Capsule())
                     }
                 }
-                if typing {
+                if !draft.isEmpty {
+                    HStack(spacing: 4) {
+                        Text("下書き:")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(RM.error)
+                        Text(draft)
+                            .lineLimit(1)
+                    }
+                    .font(.subheadline)
+                } else if typing {
                     Text("入力中…")
                         .font(.subheadline)
                         .foregroundStyle(RM.primary)
@@ -434,6 +492,12 @@ private struct ContactRow: View {
                 }
             }
             Spacer()
+            if muted {
+                Image(systemName: "bell.slash.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityLabel("ミュート中")
+            }
             if contact.unread > 0 {
                 Text("\(contact.unread)")
                     .font(.system(size: 11, weight: .bold))

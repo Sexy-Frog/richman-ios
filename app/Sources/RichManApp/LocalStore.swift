@@ -25,6 +25,8 @@ enum LocalStore {
         var directoryBoxes: [String]?
         /// Durable send queue; optional for state written before 1.2.13.
         var outbox: [OutboxItem]?
+        /// Unsent composer text per chat; optional for older state.
+        var drafts: [String: String]?
     }
 
     static var fileURL: URL {

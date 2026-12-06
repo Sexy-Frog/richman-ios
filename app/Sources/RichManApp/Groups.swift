@@ -15,7 +15,15 @@ struct GroupRow: View {
                 .frame(width: 40, height: 40)
                 .background(Brand.signalBlue, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.name).font(.body.weight(.semibold))
+                HStack(spacing: 6) {
+                    Text(group.name).font(.body.weight(.semibold))
+                    if group.pinned == true {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityLabel("ピン留め")
+                    }
+                }
                 Text("\(group.memberIds.count + 1)人のグループ")
                     .font(.subheadline)
                     .foregroundStyle(RM.onSurfaceVariant)
