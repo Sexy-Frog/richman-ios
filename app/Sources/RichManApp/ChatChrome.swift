@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import CoreText
 
 /// Shared geometry for the chat screens. Bubble frames are published in the
 /// window space so the swipe-back gesture can tell an empty area from a
@@ -15,10 +14,10 @@ enum BubbleStyle {
     /// sender's side.
     static func shape(mine: Bool) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: 16,
-            bottomLeadingRadius: mine ? 16 : 4,
-            bottomTrailingRadius: mine ? 4 : 16,
-            topTrailingRadius: 16,
+            topLeadingRadius: 20,
+            bottomLeadingRadius: mine ? 20 : 6,
+            bottomTrailingRadius: mine ? 6 : 20,
+            topTrailingRadius: 20,
             style: .continuous
         )
     }
@@ -30,92 +29,52 @@ enum BubbleStyle {
     }
 }
 
-/// Signal reserves the right-hand side of a bubble's **last line** for the
-/// timestamp, so the text wraps earlier instead of pushing the stamp onto an
-/// empty line. SwiftUI's Text cannot inset a single line, so we measure the
-/// real breaks with CoreText and re-break the final line: the tail moves to a
-/// new line together with the stamp, which is exactly what Signal shows.
-enum StampFitter {
-    private static let cache = NSCache<NSString, NSString>()
 
-    static func textWidth(_ text: String, font: UIFont) -> CGFloat {
-        let attr = NSAttributedString(
-            string: text, attributes: [.font: font]
-        )
-        let line = CTLineCreateWithAttributedString(attr)
-        return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-    }
+/// Signal's bubble geometry: the bubble is as wide as its widest row, the body
+/// is left-aligned and the final row (time + status) hugs the right edge. A
+/// plain VStack would either widen every short bubble to the 300 pt cap or
+/// centre the text, so the two alignments are handled explicitly.
+struct BubbleStack: Layout {
+    var spacing: CGFloat = 3
 
-    static func fitted(
-        _ text: String,
-        font: UIFont,
-        maxWidth: CGFloat,
-        stampWidth: CGFloat
-    ) -> String {
-        guard maxWidth > 80, stampWidth > 0, !text.isEmpty else { return text }
-        let key = "\(Int(maxWidth))|\(font.pointSize)|\(Int(stampWidth))|\(text)"
-            as NSString
-        if let hit = cache.object(forKey: key) { return hit as String }
-        let out = compute(
-            text, font: font, maxWidth: maxWidth, stampWidth: stampWidth
-        )
-        cache.setObject(out as NSString, forKey: key)
-        return out
-    }
-
-    private static func compute(
-        _ text: String,
-        font: UIFont,
-        maxWidth: CGFloat,
-        stampWidth: CGFloat
-    ) -> String {
-        let ns = text as NSString
-        let attr = NSAttributedString(string: text, attributes: [.font: font])
-        let framesetter = CTFramesetterCreateWithAttributedString(attr)
-        let path = CGPath(
-            rect: CGRect(x: 0, y: 0, width: maxWidth, height: 20_000),
-            transform: nil
-        )
-        let frame = CTFramesetterCreateFrame(
-            framesetter, CFRange(location: 0, length: 0), path, nil
-        )
-        guard let lines = CTFrameGetLines(frame) as? [CTLine],
-              let last = lines.last else { return text }
-        let lastWidth = CGFloat(CTLineGetTypographicBounds(last, nil, nil, nil))
-        // The stamp already fits on the final line.
-        guard lastWidth + stampWidth + 12 > maxWidth else { return text }
-
-        let range = CTLineGetStringRange(last)
-        guard range.length > 1,
-              range.location >= 0,
-              range.location + range.length <= ns.length else { return text }
-        let lineText = ns.substring(
-            with: NSRange(location: range.location, length: range.length)
-        )
-        guard lineText.count > 1 else { return text }
-
-        // Grow the moved tail from the end until it leaves room for the stamp.
-        var cut: Int?
-        var index = lineText.count - 1
-        while index > 0 {
-            let start = lineText.index(lineText.startIndex, offsetBy: index)
-            let tail = String(lineText[start...])
-            let first = tail.first
-            if first != " ", first != "\n", first != "\t" {
-                let width = textWidth(tail, font: font)
-                if width + stampWidth <= maxWidth - 12 {
-                    cut = index
-                    break
-                }
-            }
-            index -= 1
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(
+                ProposedViewSize(width: maxWidth, height: nil)
+            )
+            width = max(width, size.width)
+            height += size.height
+            if index > 0 { height += spacing }
         }
-        guard let cut else { return text }
-        let start = lineText.index(lineText.startIndex, offsetBy: cut)
-        let head = String(lineText[lineText.startIndex..<start])
-        let tail = String(lineText[start...])
-        let prefix = ns.substring(to: range.location)
-        return prefix + head + "\n" + tail
+        return CGSize(width: min(width, maxWidth), height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(
+                ProposedViewSize(width: bounds.width, height: nil)
+            )
+            let isLast = index == subviews.count - 1
+            let x = isLast ? bounds.maxX - size.width : bounds.minX
+            subview.place(
+                at: CGPoint(x: x, y: y),
+                proposal: ProposedViewSize(width: size.width, height: size.height)
+            )
+            y += size.height + spacing
+        }
     }
 }
 

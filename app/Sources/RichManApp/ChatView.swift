@@ -754,9 +754,9 @@ struct ChatView: View {
                     showAttach = true
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(isBlocked ? RM.onSurfaceVariant : RM.primary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 40, height: 40)
                         .background(RM.surfaceVariant, in: Circle())
                         .contentShape(Circle())
                 }
@@ -781,19 +781,27 @@ struct ChatView: View {
                 .frame(minHeight: 38)
                 .disabled(isBlocked)
 
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(
-                            canSend
-                                ? RM.primary
-                                : RM.onSurfaceVariant.opacity(0.45)
-                        )
-                        .padding(.trailing, 6)
-                        .padding(.bottom, 5)
+                if canSend {
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 28, weight: .semibold))
+                            .foregroundStyle(RM.primary)
+                            .padding(.trailing, 5)
+                            .padding(.bottom, 4)
+                    }
+                    .accessibilityLabel("送信")
+                } else if !isOfficial {
+                    Button {
+                        showPhotos = true
+                    } label: {
+                        Image(systemName: "camera")
+                            .font(.system(size: 19))
+                            .foregroundStyle(RM.onSurfaceVariant)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 9)
+                    }
+                    .accessibilityLabel("写真")
                 }
-                .disabled(!canSend)
-                .accessibilityLabel("送信")
             }
             .background(RM.surface, in: RoundedRectangle(cornerRadius: 19))
             .overlay(
@@ -997,104 +1005,57 @@ private struct MessageBubble: View {
         }
     }
 
-    /// Bubble text width: 300 pt cap minus the 12 pt horizontal padding.
-    private static let bubbleTextWidth: CGFloat = 276
-
-    /// Width of " HH:mm ✓✓" rendered at the stamp size. CoreText uses it to
-    /// re-break the final line so the stamp never lands on an empty line.
-    private var stampInlineWidth: CGFloat {
-        let mark = message.mine ? " ✓✓" : ""
-        return StampFitter.textWidth(
-            " " + ChatTime.label(message.ts) + mark,
-            font: .systemFont(ofSize: 10)
-        )
-    }
-
-    private var fittedBody: String {
-        StampFitter.fitted(
-            message.body,
-            font: .preferredFont(forTextStyle: .body),
-            maxWidth: Self.bubbleTextWidth,
-            stampWidth: stampInlineWidth
-        )
-    }
-
-    private var inlineStamp: Text {
-        var stamp = Text(" ")
-            + Text(ChatTime.label(message.ts))
-                .font(.system(size: 10))
-                .foregroundStyle(stampColor)
-        if message.mine {
-            stamp = stamp + Text(" ") + deliveryMark
-        }
-        return stamp
-    }
-
     /// Signal does not distinguish delivered from read inside the bubble:
     /// one check once the server accepted it, two once the device acked.
-    private var deliveryGlyph: String {
-        switch message.delivery {
-        case .sent:
-            // Signal keeps a clock on the bubble until the server accepts it.
-            return message.relayAcceptedAt == nil ? "" : "✓"
-        case .delivered, .received, .read: return "✓✓"
-        }
-    }
-
-    /// Clock glyph (pending), one check (accepted), two checks (delivered).
-    private var deliveryMark: Text {
-        if message.delivery == .sent, message.relayAcceptedAt == nil {
-            return Text(Image(systemName: "clock"))
-                .font(.system(size: 9))
-                .foregroundStyle(stampColor)
-        }
-        return Text(deliveryGlyph)
-            .font(.system(size: 10))
-            .foregroundStyle(stampColor)
-    }
-
     private var stampColor: Color {
         message.mine ? RM.bubbleMeText.opacity(0.72) : RM.onSurfaceVariant
     }
 
-    /// Stamp for non-text bubbles. It is drawn over the bubble's bottom
-    /// strip, so it never widens the bubble (a Spacer-based row would force
-    /// every image/card to the full 300 pt width).
-    private var insideFooter: some View {
-        HStack(spacing: 3) {
-            Text(ChatTime.label(message.ts))
+    @ViewBuilder
+    private var deliveryMark: some View {
+        if message.delivery == .sent, message.relayAcceptedAt == nil {
+            Image(systemName: "clock")
                 .font(.system(size: 10))
+                .foregroundStyle(stampColor)
+        } else if message.delivery == .sent {
+            Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(stampColor)
+        } else {
+            HStack(spacing: -3) {
+                Image(systemName: "checkmark")
+                Image(systemName: "checkmark")
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(stampColor)
+        }
+    }
+
+    /// Signal's meta row: time and delivery state on their own line, pinned to
+    /// the bottom-right corner of the bubble.
+    private var footerRow: some View {
+        HStack(spacing: 4) {
+            Text(ChatTime.label(message.ts))
+                .font(.system(size: 11))
                 .foregroundStyle(stampColor)
             if message.mine { deliveryMark }
         }
     }
 
     private var bubble: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        BubbleStack(spacing: 3) {
             if let replyPreview {
                 replyQuote(replyPreview)
             }
             content
+            footerRow
         }
-        .padding(bubblePadding)
-        .padding(.bottom, message.kind == .text ? 0 : 13)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .background(
             BubbleStyle.color(mine: message.mine),
             in: BubbleStyle.shape(mine: message.mine)
         )
-        .overlay(alignment: .bottomTrailing) {
-            if message.kind != .text {
-                insideFooter
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 7)
-            }
-        }
-    }
-
-    private var bubblePadding: EdgeInsets {
-        message.kind == .image
-            ? EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
-            : EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
     }
 
     private var textColor: Color {
@@ -1106,32 +1067,28 @@ private struct MessageBubble: View {
     }
 
     private func replyQuote(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            Rectangle()
-                .fill(message.mine ? Color.white : RM.primary)
-                .frame(width: 2)
-            Text(text)
-                .font(.system(size: 11))
-                .lineLimit(1)
-                .foregroundStyle(
-                    message.mine ? Color.white.opacity(0.85) : RM.onSurfaceVariant
-                )
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            (message.mine ? Color.white : RM.primary).opacity(0.14),
-            in: RoundedRectangle(cornerRadius: 8)
-        )
+        Text(text)
+            .font(.system(size: 13))
+            .lineLimit(2)
+            .foregroundStyle(
+                message.mine ? Color.white.opacity(0.95) : RM.onSurface
+            )
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                (message.mine ? Color.white : RM.primary).opacity(0.18),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
     }
 
     @ViewBuilder
     private var content: some View {
         switch message.kind {
         case .text:
-            (Text(fittedBody).font(.body).foregroundStyle(textColor) + inlineStamp)
+            Text(message.body)
+                .font(.body)
                 .lineSpacing(2)
+                .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
         case .image:
             if let name = message.mediaName {
