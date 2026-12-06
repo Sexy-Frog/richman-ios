@@ -1751,14 +1751,15 @@ final class ChatStore: ObservableObject {
         guard !outbox.isEmpty, !flushingOutbox else { return }
         flushingOutbox = true
         defer { flushingOutbox = false }
-        // Keep queued messages until they are actually accepted. Only a hard
-        // cap protects the encrypted state file from unbounded growth.
-        if outbox.count > 500 {
-            outbox.removeFirst(outbox.count - 500)
-        }
+        // Keep queued messages until they are actually accepted.
         var index = 0
         while index < outbox.count {
             var item = outbox[index]
+            if isBlocked(item.peerId) || contact(item.peerId) == nil {
+                outbox.remove(at: index)
+                scheduleSave()
+                continue
+            }
             guard let peer = contact(item.peerId),
                   let boxText = peer.box,
                   let box = try? Base64URL.decode(boxText), box.count == 32,
@@ -2063,7 +2064,7 @@ final class ChatStore: ObservableObject {
         )
         let json = try message.toPayloadJSON()
         for member in group.memberIds where member != crypto.myId {
-            transmit(json, to: member, markMid: "")
+            transmit(json, to: member, markMid: "g:\(mid):\(member)")
         }
     }
 
@@ -2937,7 +2938,7 @@ final class ChatStore: ObservableObject {
         )
         guard let json = try? message.toPayloadJSON() else { return }
         for member in group.memberIds where member != crypto.myId {
-            transmit(json, to: member, markMid: "")
+            transmit(json, to: member, markMid: "g:\(mid):\(member)")
         }
     }
 
