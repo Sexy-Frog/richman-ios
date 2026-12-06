@@ -180,10 +180,10 @@ struct GroupChatView: View {
             composer
         }
         .background(RM.chatBg)
-        .navigationTitle(group.name)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: .topBarLeading) {
                 Button {
                     showInfo = true
                 } label: {
@@ -201,11 +201,10 @@ struct GroupChatView: View {
                                 .font(.system(size: 10))
                                 .foregroundStyle(RM.onSurfaceVariant)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(group.name)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -599,24 +598,34 @@ private struct GroupBubble: View {
             .foregroundStyle(stampColor)
     }
 
-    private var stampReserve: Text {
-        var reserve = Text("    ") + Text(ChatTime.label(message.ts))
-        if message.mine {
-            reserve = reserve + Text(" ") + Text(deliveryGlyph.isEmpty ? " " : deliveryGlyph)
-        }
-        return reserve
-            .font(.system(size: 10))
-            .foregroundStyle(Color.clear)
+    private static let bubbleTextWidth: CGFloat = 276
+
+    private var stampInlineWidth: CGFloat {
+        let mark = message.mine ? " ✓✓" : ""
+        return StampFitter.textWidth(
+            " " + ChatTime.label(message.ts) + mark,
+            font: .systemFont(ofSize: 10)
+        )
     }
 
-    private var stampOverlay: some View {
-        HStack(spacing: 2) {
-            Text(ChatTime.label(message.ts))
+    private var fittedBody: String {
+        StampFitter.fitted(
+            message.body,
+            font: .preferredFont(forTextStyle: .body),
+            maxWidth: Self.bubbleTextWidth,
+            stampWidth: stampInlineWidth
+        )
+    }
+
+    private var inlineStamp: Text {
+        var stamp = Text(" ")
+            + Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
-            if message.mine { deliveryMark }
+        if message.mine {
+            stamp = stamp + Text(" ") + deliveryMark
         }
-        .padding(.leading, 4)
+        return stamp
     }
 
     private var insideFooter: some View {
@@ -658,13 +667,9 @@ private struct GroupBubble: View {
     private var content: some View {
         switch message.kind {
         case .text:
-            ZStack(alignment: .bottomTrailing) {
-                (Text(message.body).font(.body).foregroundStyle(textColor)
-                    + stampReserve)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                stampOverlay
-            }
+            (Text(fittedBody).font(.body).foregroundStyle(textColor) + inlineStamp)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
         case .image:
             if let name = message.mediaName {
                 MediaImageView(name: name)

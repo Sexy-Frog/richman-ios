@@ -39,6 +39,11 @@ enum DemoData {
             message("a1", "明日の待ち合わせ、渋谷でいい？", minutesAgo: 46),
             message("a2", "OK、11時にハチ公前で", mine: true, minutesAgo: 44, delivery: .read),
             message("a3", "了解！遅れそうなら連絡するね", minutesAgo: 42),
+            message(
+                "a3b",
+                "今日は駅前の新しいカフェで待ち合わせにしよう。窓際の席が空いていたらそこを取っておくね。もし混んでいたら、隣のビルのロビーで合流してから入る感じでどうかな。",
+                minutesAgo: 41
+            ),
             message("a4", "ありがとう", mine: true, minutesAgo: 40, delivery: .delivered),
             message("a5", "写真も送っておくね", minutesAgo: 12),
         ]

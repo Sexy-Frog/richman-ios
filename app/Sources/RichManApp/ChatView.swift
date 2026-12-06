@@ -169,7 +169,7 @@ struct ChatView: View {
                 profilePopup
             }
         }
-        .navigationTitle(contactDisplayName)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             // Capture the divider before the unread counter is cleared.
@@ -202,7 +202,7 @@ struct ChatView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: .topBarLeading) {
                 Button {
                     withAnimation(.easeOut(duration: 0.15)) { showProfile = true }
                 } label: {
@@ -245,12 +245,11 @@ struct ChatView: View {
                                     value: store.isTyping(contact.id)
                                 )
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(contactDisplayName)
             }
             if !isOfficial {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -962,29 +961,37 @@ private struct MessageBubble: View {
         }
     }
 
-    /// Invisible copy of the stamp. It flows with the text so the final line
-    /// always reserves room for the overlay drawn in the bubble's
-    /// bottom-right corner (Signal's layout). Rendering the stamp as a plain
-    /// suffix made it wrap to the start of a new line, which is why it looked
-    /// misplaced.
-    private var stampReserve: Text {
-        var reserve = Text("    ") + Text(ChatTime.label(message.ts))
-        if message.mine {
-            reserve = reserve + Text(" ") + Text(deliveryGlyph.isEmpty ? " " : deliveryGlyph)
-        }
-        return reserve
-            .font(.system(size: 10))
-            .foregroundStyle(Color.clear)
+    /// Bubble text width: 300 pt cap minus the 12 pt horizontal padding.
+    private static let bubbleTextWidth: CGFloat = 276
+
+    /// Width of " HH:mm ✓✓" rendered at the stamp size. CoreText uses it to
+    /// re-break the final line so the stamp never lands on an empty line.
+    private var stampInlineWidth: CGFloat {
+        let mark = message.mine ? " ✓✓" : ""
+        return StampFitter.textWidth(
+            " " + ChatTime.label(message.ts) + mark,
+            font: .systemFont(ofSize: 10)
+        )
     }
 
-    private var stampOverlay: some View {
-        HStack(spacing: 2) {
-            Text(ChatTime.label(message.ts))
+    private var fittedBody: String {
+        StampFitter.fitted(
+            message.body,
+            font: .preferredFont(forTextStyle: .body),
+            maxWidth: Self.bubbleTextWidth,
+            stampWidth: stampInlineWidth
+        )
+    }
+
+    private var inlineStamp: Text {
+        var stamp = Text(" ")
+            + Text(ChatTime.label(message.ts))
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
-            if message.mine { deliveryMark }
+        if message.mine {
+            stamp = stamp + Text(" ") + deliveryMark
         }
-        .padding(.leading, 4)
+        return stamp
     }
 
     /// Signal does not distinguish delivered from read inside the bubble:
@@ -1087,13 +1094,9 @@ private struct MessageBubble: View {
     private var content: some View {
         switch message.kind {
         case .text:
-            ZStack(alignment: .bottomTrailing) {
-                (Text(message.body).font(.body).foregroundStyle(textColor)
-                    + stampReserve)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                stampOverlay
-            }
+            (Text(fittedBody).font(.body).foregroundStyle(textColor) + inlineStamp)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
         case .image:
             if let name = message.mediaName {
                 MediaImageView(name: name) { name in

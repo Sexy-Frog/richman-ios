@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 /// Shared geometry for the chat screens. Bubble frames are published in the
 /// window space so the swipe-back gesture can tell an empty area from a
@@ -26,6 +27,95 @@ enum BubbleStyle {
         if mine { return RM.bubbleMe }
         if mentioned { return RM.primary.opacity(0.16) }
         return RM.bubbleThem
+    }
+}
+
+/// Signal reserves the right-hand side of a bubble's **last line** for the
+/// timestamp, so the text wraps earlier instead of pushing the stamp onto an
+/// empty line. SwiftUI's Text cannot inset a single line, so we measure the
+/// real breaks with CoreText and re-break the final line: the tail moves to a
+/// new line together with the stamp, which is exactly what Signal shows.
+enum StampFitter {
+    private static let cache = NSCache<NSString, NSString>()
+
+    static func textWidth(_ text: String, font: UIFont) -> CGFloat {
+        let attr = NSAttributedString(
+            string: text, attributes: [.font: font]
+        )
+        let line = CTLineCreateWithAttributedString(attr)
+        return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
+
+    static func fitted(
+        _ text: String,
+        font: UIFont,
+        maxWidth: CGFloat,
+        stampWidth: CGFloat
+    ) -> String {
+        guard maxWidth > 80, stampWidth > 0, !text.isEmpty else { return text }
+        let key = "\(Int(maxWidth))|\(font.pointSize)|\(Int(stampWidth))|\(text)"
+            as NSString
+        if let hit = cache.object(forKey: key) { return hit as String }
+        let out = compute(
+            text, font: font, maxWidth: maxWidth, stampWidth: stampWidth
+        )
+        cache.setObject(out as NSString, forKey: key)
+        return out
+    }
+
+    private static func compute(
+        _ text: String,
+        font: UIFont,
+        maxWidth: CGFloat,
+        stampWidth: CGFloat
+    ) -> String {
+        let ns = text as NSString
+        let attr = NSAttributedString(string: text, attributes: [.font: font])
+        let framesetter = CTFramesetterCreateWithAttributedString(attr)
+        let path = CGPath(
+            rect: CGRect(x: 0, y: 0, width: maxWidth, height: 20_000),
+            transform: nil
+        )
+        let frame = CTFramesetterCreateFrame(
+            framesetter, CFRange(location: 0, length: 0), path, nil
+        )
+        guard let lines = CTFrameGetLines(frame) as? [CTLine],
+              let last = lines.last else { return text }
+        let lastWidth = CGFloat(CTLineGetTypographicBounds(last, nil, nil, nil))
+        // The stamp already fits on the final line.
+        guard lastWidth + stampWidth > maxWidth else { return text }
+
+        let range = CTLineGetStringRange(last)
+        guard range.length > 1,
+              range.location >= 0,
+              range.location + range.length <= ns.length else { return text }
+        let lineText = ns.substring(
+            with: NSRange(location: range.location, length: range.length)
+        )
+        guard lineText.count > 1 else { return text }
+
+        // Grow the moved tail from the end until it leaves room for the stamp.
+        var cut: Int?
+        var index = lineText.count - 1
+        while index > 0 {
+            let start = lineText.index(lineText.startIndex, offsetBy: index)
+            let tail = String(lineText[start...])
+            let first = tail.first
+            if first != " ", first != "\n", first != "\t" {
+                let width = textWidth(tail, font: font)
+                if width + stampWidth <= maxWidth - 2 {
+                    cut = index
+                    break
+                }
+            }
+            index -= 1
+        }
+        guard let cut else { return text }
+        let start = lineText.index(lineText.startIndex, offsetBy: cut)
+        let head = String(lineText[lineText.startIndex..<start])
+        let tail = String(lineText[start...])
+        let prefix = ns.substring(to: range.location)
+        return prefix + head + "\n" + tail
     }
 }
 
