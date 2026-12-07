@@ -9,6 +9,16 @@ final class NotificationManager {
 
     private let center = UNUserNotificationCenter.current()
 
+    /// Reading the app state off the main thread is not allowed.
+    private var isAppActive: Bool {
+        if Thread.isMainThread {
+            return UIApplication.shared.applicationState == .active
+        }
+        return DispatchQueue.main.sync {
+            UIApplication.shared.applicationState == .active
+        }
+    }
+
     func requestAuthorization() {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
@@ -35,7 +45,7 @@ final class NotificationManager {
         // Only the foreground app (the user is already looking at it) may
         // show a preview when the setting is on.
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
-            && UIApplication.shared.applicationState == .active
+            && isAppActive
         content.title = showPreview ? name : "TENKI"
         content.body = showPreview ? (preview ?? "新しいメッセージ") : "新しいメッセージ"
         content.sound = notificationSound(for: peerId)
@@ -46,7 +56,7 @@ final class NotificationManager {
     func incomingCall(from name: String) {
         let content = UNMutableNotificationContent()
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
-            && UIApplication.shared.applicationState == .active
+            && isAppActive
         content.title = "着信"
         content.body = showPreview ? "\(name) さんから着信" : "着信があります"
         content.sound = .default
