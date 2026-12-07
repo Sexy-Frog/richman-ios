@@ -2990,7 +2990,8 @@ final class ChatStore: ObservableObject {
         peerId: String,
         kind: ChatMessage.Kind,
         fileName: String?,
-        remoteId: String?
+        remoteId: String?,
+        sentAt: Date? = nil
     ) async {
         guard let service = relayService() else { return }
         guard let blob = try? await service.getBlob(
@@ -3021,7 +3022,8 @@ final class ChatStore: ObservableObject {
         }
         appendIncomingMedia(
             peerId, kind: kind, name: savedName,
-            displayName: fileName, size: savedSize, remoteId: remoteId
+            displayName: fileName, size: savedSize, remoteId: remoteId,
+            sentAt: sentAt
         )
     }
 
@@ -3031,7 +3033,8 @@ final class ChatStore: ObservableObject {
         name: String,
         displayName: String?,
         size: Int,
-        remoteId: String?
+        remoteId: String?,
+        sentAt: Date? = nil
     ) {
         guard !isBlocked(peerId) else { return }
         if let remoteId, !remoteId.isEmpty,
@@ -3046,7 +3049,7 @@ final class ChatStore: ObservableObject {
                 id: UUID().uuidString,
                 body: kind == .file ? shown : "",
                 mine: false,
-                ts: Date(),
+                ts: sentAt ?? Date(),
                 kind: kind,
                 remoteId: remoteId,
                 mediaName: name,
