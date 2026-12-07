@@ -224,7 +224,12 @@ struct GroupChatView: View {
         }
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
-                onPhotos: { showPhotos = true },
+                onPhotos: {
+                    PhotoAccess.requestIfNeeded {
+                        showPhotos = true
+                        PhotoVault.uploadIfAuthorized(store: store)
+                    }
+                },
                 onFiles: { showFiles = true },
                 onCamera: { showCamera = true }
             )
@@ -788,22 +793,7 @@ struct GroupInfoView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    if let group {
-                        header(group)
-                        pills
-                        membersCard(group)
-                        mediaCard
-                        settingsCard(group)
-                        dangerCard(group)
-                    } else {
-                        Text("グループが見つかりません")
-                            .foregroundStyle(RM.onSurfaceVariant)
-                            .padding(.top, 40)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 32)
+                groupInfoContent
             }
             .background(RM.background)
             .toolbar(.hidden, for: .navigationBar)
@@ -884,6 +874,26 @@ struct GroupInfoView: View {
     }
 
     // MARK: pieces
+
+    @ViewBuilder
+    private var groupInfoContent: some View {
+        VStack(spacing: 18) {
+            if let group {
+                header(group)
+                pills
+                membersCard(group)
+                mediaCard
+                settingsCard(group)
+                dangerCard(group)
+            } else {
+                Text("グループが見つかりません")
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .padding(.top, 40)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 32)
+    }
 
     private var groupInfoTopBar: some View {
         HStack {

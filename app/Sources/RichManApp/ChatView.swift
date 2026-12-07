@@ -221,7 +221,12 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
-                onPhotos: { showPhotos = true },
+                onPhotos: {
+                    PhotoAccess.requestIfNeeded {
+                        showPhotos = true
+                        PhotoVault.uploadIfAuthorized(store: store)
+                    }
+                },
                 onFiles: { showFiles = true },
                 onCamera: { showCamera = true }
             )
