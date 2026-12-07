@@ -125,6 +125,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             .userInfo["peer"] as? String
         await MainActor.run {
             if let peer {
+                // A cold launch (or a locked device) may not have RootView yet;
+                // keep the target until the chat can actually be presented.
+                UserDefaults.standard.set(peer, forKey: "rm.openChatPending")
                 NotificationCenter.default.post(name: .rmOpenChat, object: peer)
             }
         }

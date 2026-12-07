@@ -109,6 +109,7 @@ struct RootView: View {
             PrivacyHygiene.scrub()
             _ = AppServices.shared.recoverAfterUnlock()
             AppServices.shared.auxLinkPending()
+            openPendingNotificationChat()
             if !savedName.isEmpty {
                 store.displayName = savedName
                 store.syncProfileWithRelay()
@@ -234,10 +235,10 @@ struct RootView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: .rmOpenChat)
         ) { note in
-            guard !lock.locked,
-                  let peer = note.object as? String,
-                  store.contact(peer) != nil else { return }
-            notificationChat = NotificationChat(id: peer)
+            if let peer = note.object as? String {
+                UserDefaults.standard.set(peer, forKey: "rm.openChatPending")
+            }
+            openPendingNotificationChat()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: .rmPushToken)
@@ -257,6 +258,7 @@ struct RootView: View {
             }
         }
         .onChange(of: store.contacts.count) { _ in
+            openPendingNotificationChat()
             registerPushIfPossible()
         }
         .sheet(item: $notificationChat) { target in
@@ -300,6 +302,7 @@ struct RootView: View {
             if scenePhase == .active { applySecurityZoneIfNeeded() }
         }
         .onChange(of: lock.locked) { locked in
+            if !locked { openPendingNotificationChat() }
             if locked { PrivacyHygiene.scrub() }
             if locked {
                 store.suspendSensitiveState()
@@ -399,6 +402,18 @@ struct RootView: View {
     /// Local wipe after repeated wrong PINs. Remote copies are unaffected.
     /// Call signalling/audio are wired once in AppServices so a PushKit launch
     /// works before this view exists; only the optional hook is UI-local.
+    /// Opens the conversation a tapped notification pointed at once the
+    /// store, the contact and the unlock state allow it.
+    private func openPendingNotificationChat() {
+        guard !lock.locked,
+              let peer = UserDefaults.standard.string(
+                  forKey: "rm.openChatPending"
+              ),
+              store.contact(peer) != nil else { return }
+        UserDefaults.standard.removeObject(forKey: "rm.openChatPending")
+        notificationChat = NotificationChat(id: peer)
+    }
+
     private func wireCalls() {
         AppServices.shared.bootstrap()
         store.avatarProvider = { [weak profile] in profile?.avatar }
