@@ -182,7 +182,9 @@ struct ProfileEditView: View {
                 showUsername = true
             } label: {
                 row(
-                    handle ?? "ユーザーIDを設定",
+                    store.username.isEmpty
+                        ? "ユーザーIDを設定"
+                        : store.username,
                     "at",
                     detail: nil,
                     chevron: true

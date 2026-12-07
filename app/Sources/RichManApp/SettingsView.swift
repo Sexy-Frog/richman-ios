@@ -49,7 +49,7 @@ struct SettingsView: View {
                         if store.username.isEmpty {
                             showProfileEdit = true
                         } else {
-                            UIPasteboard.general.string = "@" + store.username
+                            UIPasteboard.general.string = store.username
                             copiedHandle = true
                         }
                     } label: {
@@ -60,7 +60,7 @@ struct SettingsView: View {
                             Text(
                                 store.username.isEmpty
                                     ? "未設定"
-                                    : "@" + store.username
+                                    : store.username
                             )
                             .font(.body)
                             .foregroundStyle(RM.onSurface)
@@ -145,7 +145,7 @@ struct SettingsView: View {
             .alert("IDをコピーしました", isPresented: $copiedHandle) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("@" + store.username)
+                Text(store.username)
             }
             .sheet(isPresented: $showNameEdit) {
                 ProfileEditSheet()

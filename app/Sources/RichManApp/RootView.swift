@@ -624,7 +624,7 @@ private struct AssignedUsernameAlert: ViewModifier {
         ) {
             Button("IDをコピー") {
                 if let name = store.assignedUsernameNotice {
-                    UIPasteboard.general.string = "@" + name
+                    UIPasteboard.general.string = name
                 }
                 store.dismissAssignedUsernameNotice()
             }
@@ -633,7 +633,7 @@ private struct AssignedUsernameAlert: ViewModifier {
             }
         } message: {
             Text(
-                "@\(store.assignedUsernameNotice ?? "")\nこのIDを相手に伝えると、検索して友だちに追加できます。あとから 設定 → プロフィール で変更できます。"
+                "\(store.assignedUsernameNotice ?? "")\nこのIDを相手に伝えると、検索して友だちに追加できます。あとから 設定 → プロフィール で変更できます。"
             )
         }
     }
