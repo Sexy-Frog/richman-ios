@@ -51,6 +51,7 @@ struct ChatView: View {
     @State private var readAckTimer: Timer?
     @State private var joinedGroup: ChatGroup?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     private var messages: [ChatMessage] { store.messages(for: contact.id) }
     private var isBlocked: Bool { store.isBlocked(contact.id) }
@@ -266,6 +267,20 @@ struct ChatView: View {
             store.sendTyping(false, to: contact.id)
             stopReadAckTimer()
             store.setActivePeer(nil)
+        }
+        // A suspended app keeps its SwiftUI hierarchy, so the open chat used
+        // to stay "active" while the app sat in the background. Silent pushes
+        // (location sealing, background fetch) then delivered messages into
+        // that chat and the old code acked them as read. Signal drops the
+        // active conversation when the app leaves the foreground.
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                store.setActivePeer(contact.id)
+                startReadAckTimer()
+            } else {
+                stopReadAckTimer()
+                store.setActivePeer(nil)
+            }
         }
         .onChange(of: draft) { text in
             store.setDraft(text, for: contact.id)
@@ -1098,6 +1113,20 @@ private struct MessageBubble: View {
             Image(systemName: "checkmark")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(stampColor)
+        } else if message.delivery == .read {
+            // Signal's `message_status_read`: a filled circle, deliberately
+            // different from the double check used for delivered.
+            ZStack {
+                Circle()
+                    .fill(stampColor)
+                    .frame(width: 15, height: 15)
+                HStack(spacing: -2.5) {
+                    Image(systemName: "checkmark")
+                    Image(systemName: "checkmark")
+                }
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(BubbleStyle.color(mine: true))
+            }
         } else {
             HStack(spacing: -3) {
                 Image(systemName: "checkmark")

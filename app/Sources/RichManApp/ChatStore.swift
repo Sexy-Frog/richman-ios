@@ -2490,6 +2490,9 @@ final class ChatStore: ObservableObject {
     }
 
     func markRead(_ peerId: String) {
+        // Receipts must never leave a backgrounded app. Signal only marks
+        // read from a visible conversation in the foreground.
+        guard UIApplication.shared.applicationState == .active else { return }
         NotificationManager.shared.cancelUnreadReminder(peerId: peerId)
         if let i = contacts.firstIndex(where: { $0.id == peerId }) {
             contacts[i].unread = 0
@@ -2504,7 +2507,8 @@ final class ChatStore: ObservableObject {
     /// row counts as read. Nothing below that row is ever acknowledged, which
     /// is what stops a chat from looking read before it has been read.
     func markRead(_ peerId: String, throughIndex index: Int) {
-        guard activePeer == peerId, index >= 0,
+        guard UIApplication.shared.applicationState == .active,
+              activePeer == peerId, index >= 0,
               let list = messagesByPeer[peerId], !list.isEmpty else { return }
         NotificationManager.shared.cancelUnreadReminder(peerId: peerId)
         if let i = contacts.firstIndex(where: { $0.id == peerId }),

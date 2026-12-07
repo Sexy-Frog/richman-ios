@@ -144,6 +144,7 @@ struct GroupChatView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var bubbleGeometry = ChatBubbleGeometry()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     private var messages: [ChatMessage] { store.messages(forGroup: group.id) }
     private var canSend: Bool {
@@ -274,6 +275,13 @@ struct GroupChatView: View {
             }
         }
         .onDisappear { store.setActiveGroup(nil) }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                store.setActiveGroup(group.id)
+            } else {
+                store.setActiveGroup(nil)
+            }
+        }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
                 if let data = image.jpegData(compressionQuality: 0.85) {
