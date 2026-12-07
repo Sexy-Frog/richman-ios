@@ -53,7 +53,7 @@ jobs:
           path: |
             crypto/third_party/libsignal/target
             tor/Vendor
-          key: release-ffi-${{ hashFiles('crypto/third_party/libsignal/rust-toolchain', 'crypto/third_party/libsignal/Cargo.lock') }}-v2
+          key: release-ffi-${{ hashFiles('crypto/third_party/libsignal/rust-toolchain', 'crypto/third_party/libsignal/Cargo.lock') }}-v3
 
       - name: Build libsignal FFI (iOS device)
         working-directory: crypto
@@ -163,6 +163,17 @@ jobs:
           test -f "$APP/Frameworks/Tor.framework/Tor"
           /usr/bin/otool -L "$APP/RichManCryptoApp" | grep -q '@rpath/Tor.framework/Tor'
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = "$BUILD_NUMBER"
+          MINOS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")
+          case "$MINOS" in
+            16.0|16.*) echo "app minimum OS $MINOS" ;;
+            *) echo "::error::app minimum OS is $MINOS (expected 16.0)"; exit 1 ;;
+          esac
+          TOR_MINOS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Frameworks/Tor.framework/Info.plist" 2>/dev/null || echo unknown)
+          echo "Tor framework minimum OS $TOR_MINOS"
+          case "$TOR_MINOS" in
+            16.0|16.*|unknown) ;;
+            *) echo "::error::Tor framework minimum OS is $TOR_MINOS"; exit 1 ;;
+          esac
           HOST=$(/usr/libexec/PlistBuddy -c "Print :RMRelayHost" "$APP/Info.plist")
           case "$HOST" in
             *.onion) echo "relay host present" ;;

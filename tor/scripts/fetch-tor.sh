@@ -47,7 +47,9 @@ else
 fi
 
 # Only the documented Tor C API stays visible; everything else (OpenSSL,
-# libevent, liblzma) becomes local to the framework.
+# libevent, lzma) becomes local to the framework. The link min OS must match
+# the app's deployment target: a higher minos here silently raises
+# MinimumOSVersion in the archive and blocks older iPhones.
 printf '_tor_*\n' > "$WORK/exports.txt"
 
 frameworks=()
@@ -56,8 +58,8 @@ for archive in "$SRC"/*/tor.a; do
     slice="$(basename "$(dirname "$archive")")"
     case "$slice" in
         *macos*)     platform=macos;         sdk=macosx;         minver=14.0; platform_name=MacOSX ;;
-        *simulator*) platform=ios-simulator; sdk=iphonesimulator; minver=17.0; platform_name=iPhoneSimulator ;;
-        *)           platform=ios;           sdk=iphoneos;        minver=17.0; platform_name=iPhoneOS ;;
+        *simulator*) platform=ios-simulator; sdk=iphonesimulator; minver=16.0; platform_name=iPhoneSimulator ;;
+        *)           platform=ios;           sdk=iphoneos;        minver=16.0; platform_name=iPhoneOS ;;
     esac
     sysroot="$(xcrun --sdk "$sdk" --show-sdk-path)"
     sdkver="$(xcrun --sdk "$sdk" --show-sdk-version)"
