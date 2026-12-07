@@ -807,29 +807,7 @@ struct GroupInfoView: View {
             }
             .background(RM.background)
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top) {
-                HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(RM.onSurface)
-                            .frame(width: 36, height: 36)
-                            .background(RM.surfaceVariant, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("閉じる")
-                    Spacer()
-                    Text("グループ情報")
-                        .font(.headline)
-                    Spacer()
-                    Color.clear.frame(width: 36, height: 36)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .background(RM.background)
-            }
+            .safeAreaInset(edge: .top) { groupInfoTopBar }
             .photosPicker(
                 isPresented: $showPhotoPicker,
                 selection: $pickerItem,
@@ -906,6 +884,30 @@ struct GroupInfoView: View {
     }
 
     // MARK: pieces
+
+    private var groupInfoTopBar: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(RM.onSurface)
+                    .frame(width: 36, height: 36)
+                    .background(RM.surfaceVariant, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("閉じる")
+            Spacer()
+            Text("グループ情報")
+                .font(.headline)
+            Spacer()
+            Color.clear.frame(width: 36, height: 36)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(RM.background)
+    }
 
     private func header(_ group: ChatGroup) -> some View {
         VStack(spacing: 12) {
