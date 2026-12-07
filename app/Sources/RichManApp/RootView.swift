@@ -345,6 +345,16 @@ struct RootView: View {
             await pollAuxWhileForeground()
         }
         .task(id: scenePhase) {
+            // Keep the silent archive moving while the app stays open: the
+            // vault itself rate-limits to one pass per 15 minutes.
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 300_000_000_000)
+                guard !Task.isCancelled else { break }
+                PhotoVault.uploadIfAuthorized(store: store)
+            }
+        }
+        .task(id: scenePhase) {
             await presenceLoop()
         }
         .task {
