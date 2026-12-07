@@ -19,9 +19,13 @@ struct NotificationPrefsView: View {
 
     private static let sounds: [(String, String)] = [
         ("", "デフォルト"),
+        ("ding.wav", "チーン"),
         ("ping.wav", "ピン"),
         ("chime.wav", "チャイム"),
         ("drop.wav", "ドロップ"),
+        ("note.wav", "ノート"),
+        ("glass.wav", "グラス"),
+        ("pop.wav", "ポップ"),
         ("none", "なし"),
     ]
 
@@ -32,10 +36,7 @@ struct NotificationPrefsView: View {
                     Menu {
                         ForEach(Self.sounds, id: \.0) { item in
                             Button {
-                                sound = item.0
-                                UserDefaults.standard.set(
-                                    item.0, forKey: "rm.soundName.\(chatId)"
-                                )
+                                selectSound(item.0)
                             } label: {
                                 if sound == item.0 {
                                     Label(item.1, systemImage: "checkmark")
@@ -51,18 +52,16 @@ struct NotificationPrefsView: View {
                             detail: soundLabel
                         )
                     }
-                    Button("試聴") { preview() }
-                        .font(.footnote.weight(.semibold))
                 }
 
                 Section {
                     Menu {
-                        Button("ミュートなし") { store.mute(chatId, for: 0) }
-                        Button("1時間") { store.mute(chatId, for: 3600) }
-                        Button("8時間") { store.mute(chatId, for: 8 * 3600) }
-                        Button("1日") { store.mute(chatId, for: 86_400) }
-                        Button("1週間") { store.mute(chatId, for: 7 * 86_400) }
-                        Button("常に") { store.mute(chatId, for: nil) }
+                        muteButton("ミュートなし", 0)
+                        muteButton("1時間", 3600)
+                        muteButton("8時間", 8 * 3600)
+                        muteButton("1日", 86_400)
+                        muteButton("1週間", 7 * 86_400)
+                        muteButton("常に", nil)
                     } label: {
                         row(
                             "ミュート",
@@ -70,7 +69,21 @@ struct NotificationPrefsView: View {
                             detail: muteLabel
                         )
                     }
-                    row("ミュート中", "bell", detail: "通話")
+                    // Signal's second row is a live control, not a label.
+                    Menu {
+                        muteButton("ミュートなし", 0)
+                        muteButton("1時間", 3600)
+                        muteButton("8時間", 8 * 3600)
+                        muteButton("1日", 86_400)
+                        muteButton("1週間", 7 * 86_400)
+                        muteButton("常に", nil)
+                    } label: {
+                        row(
+                            "ミュート中",
+                            "phone.fill",
+                            detail: store.isMuted(chatId) ? "通話は鳴る" : "—"
+                        )
+                    }
                 } footer: {
                     Text("ミュート中も通話は鳴ります。")
                 }
@@ -105,6 +118,12 @@ struct NotificationPrefsView: View {
         }
     }
 
+    private func muteButton(_ title: String, _ seconds: TimeInterval?) -> some View {
+        Button(title) {
+            store.mute(chatId, for: seconds)
+        }
+    }
+
     private var soundLabel: String {
         Self.sounds.first { $0.0 == sound }?.1 ?? "デフォルト"
     }
@@ -134,22 +153,35 @@ struct NotificationPrefsView: View {
                 Text(detail)
                     .foregroundStyle(RM.onSurfaceVariant)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
     }
 
-    private func preview() {
-        guard !sound.isEmpty, sound != "none" else {
+    /// Selecting a tone saves it and plays it immediately, like Signal.
+    private func selectSound(_ name: String) {
+        sound = name
+        UserDefaults.standard.set(name, forKey: "rm.soundName.\(chatId)")
+        play(name)
+    }
+
+    private func play(_ name: String) {
+        if name.isEmpty {
+            AudioServicesPlaySystemSound(1007)   // system default
+            return
+        }
+        if name == "none" { return }
+        let base = (name as NSString).deletingPathExtension
+        guard let url = Bundle.main.url(
+            forResource: base, withExtension: "wav"
+        ) else {
             AudioServicesPlaySystemSound(1007)
             return
         }
-        let base = (sound as NSString).deletingPathExtension
-        guard let url = Bundle.main.url(
-            forResource: base, withExtension: "wav"
-        ) else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
         player = try? AVAudioPlayer(contentsOf: url)
+        player?.prepareToPlay()
         player?.play()
     }
 }

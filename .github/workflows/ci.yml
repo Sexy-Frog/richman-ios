@@ -72,7 +72,7 @@ jobs:
         working-directory: app
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/RichMan.app
-          for f in ping.wav chime.wav drop.wav; do
+          for f in ding.wav ping.wav chime.wav drop.wav note.wav glass.wav pop.wav; do
             test -f "$APP/$f" || { echo "::error::missing $f"; exit 1; }
           done
 

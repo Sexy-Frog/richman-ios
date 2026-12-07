@@ -17,9 +17,12 @@ public struct MediaManifest: Codable, Equatable {
     public var name: String?     // original file name (file only; omitted for img)
     public var mime: String
     public var sz: Int64
+    public var ts: Int64?        // sender time (ms); older manifests omit it
 
-    public init(id: String, k: String, n: String, name: String? = nil, mime: String, sz: Int64) {
-        self.id = id; self.k = k; self.n = n; self.name = name; self.mime = mime; self.sz = sz
+    public init(id: String, k: String, n: String, name: String? = nil,
+                mime: String, sz: Int64, ts: Int64? = nil) {
+        self.id = id; self.k = k; self.n = n; self.name = name; self.mime = mime
+        self.sz = sz; self.ts = ts
     }
 
     /// Encode to the compact JSON string that goes into `group_msg.m`.

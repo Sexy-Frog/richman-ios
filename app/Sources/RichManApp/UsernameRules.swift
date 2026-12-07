@@ -36,6 +36,21 @@ enum UsernameRules {
         }
     }
 
+    /// A handle may be changed at most once every seven days. The relay
+    /// enforces the same window, so a reinstall cannot bypass it.
+    static let changeInterval: TimeInterval = 7 * 24 * 3600
+
+    enum ChangeProblem: LocalizedError, Equatable {
+        case tooSoon(days: Int)
+
+        var errorDescription: String? {
+            switch self {
+            case .tooSoon(let days):
+                return "ユーザーIDの変更は7日に1回までです。あと\(days)日で変更できます。"
+            }
+        }
+    }
+
     /// Trims whitespace, drops a leading "@" and lowercases. The relay stores
     /// the lowercased form, so "@Swez" and "@swez" are the same handle.
     static func normalize(_ raw: String) -> String {

@@ -154,10 +154,12 @@ public struct ImageMessage: Codable, Equatable {
     public var sz: Int64
     public var mid: String?
     public var exp: Int64?
+    public var ts: Int64?
 
     public init(id: String, k: String, n: String, mime: String, sz: Int64,
-                mid: String? = nil, exp: Int64? = nil) {
+                mid: String? = nil, exp: Int64? = nil, ts: Int64? = nil) {
         self.id = id; self.k = k; self.n = n; self.mime = mime; self.sz = sz
+        self.ts = ts
         self.mid = mid; self.exp = exp
     }
 }
@@ -172,9 +174,12 @@ public struct FileMessage: Codable, Equatable {
     public var sz: Int64
     public var mid: String?
     public var exp: Int64?
+    public var ts: Int64?
 
     public init(id: String, k: String, n: String, name: String, mime: String,
-                sz: Int64, mid: String? = nil, exp: Int64? = nil) {
+                sz: Int64, mid: String? = nil, exp: Int64? = nil,
+                ts: Int64? = nil) {
+        self.ts = ts
         self.id = id; self.k = k; self.n = n; self.name = name; self.mime = mime
         self.sz = sz; self.mid = mid; self.exp = exp
     }

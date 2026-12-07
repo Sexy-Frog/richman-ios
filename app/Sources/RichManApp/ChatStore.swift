@@ -1116,7 +1116,8 @@ final class ChatStore: ObservableObject {
             await fetchMedia(
                 id: image.id, key: image.k, nonce: image.n,
                 peerId: opened.senderId, kind: .image,
-                fileName: nil, remoteId: image.mid
+                fileName: nil, remoteId: image.mid,
+                sentAt: inboundDate(image.ts)
             )
         case .file?:
             guard let file = try? JSONDecoder().decode(
@@ -1126,7 +1127,8 @@ final class ChatStore: ObservableObject {
             await fetchMedia(
                 id: file.id, key: file.k, nonce: file.n,
                 peerId: opened.senderId, kind: .file,
-                fileName: file.name, remoteId: file.mid
+                fileName: file.name, remoteId: file.mid,
+                sentAt: inboundDate(file.ts)
             )
         case .profile?:
             guard let profile = try? JSONDecoder().decode(
@@ -2256,7 +2258,8 @@ final class ChatStore: ObservableObject {
                 )
                 let manifest = MediaManifest(
                     id: blobId, k: blob.key, n: blob.nonce,
-                    mime: "image/jpeg", sz: Int64(data.count)
+                    mime: "image/jpeg", sz: Int64(data.count),
+                    ts: Int64(Date().timeIntervalSince1970 * 1000)
                 )
                 try self.sendGroupManifest(
                     manifest, kind: "img", mid: mid, group: group
@@ -2292,7 +2295,8 @@ final class ChatStore: ObservableObject {
                 )
                 let manifest = MediaManifest(
                     id: blobId, k: blob.key, n: blob.nonce, name: original,
-                    mime: mime, sz: Int64(saved.data.count)
+                    mime: mime, sz: Int64(saved.data.count),
+                    ts: Int64(Date().timeIntervalSince1970 * 1000)
                 )
                 try self.sendGroupManifest(
                     manifest, kind: "file", mid: mid, group: group
@@ -2362,7 +2366,7 @@ final class ChatStore: ObservableObject {
                 id: UUID().uuidString,
                 body: kind == .file ? (manifest.name ?? "ファイル") : "",
                 mine: false,
-                ts: Date(),
+                ts: inboundDate(manifest.ts),
                 kind: kind,
                 senderName: senderName,
                 senderId: senderId,
@@ -2910,7 +2914,8 @@ final class ChatStore: ObservableObject {
                 )
                 var image = ImageMessage(
                     id: blobId, k: blob.key, n: blob.nonce,
-                    mime: "image/jpeg", sz: Int64(data.count), mid: mid
+                    mime: "image/jpeg", sz: Int64(data.count), mid: mid,
+                    ts: Int64(Date().timeIntervalSince1970 * 1000)
                 )
                 image.exp = self.expiry(peerId)
                 self.transmit(try image.toPayloadJSON(), to: peerId, markMid: mid)
@@ -2949,7 +2954,8 @@ final class ChatStore: ObservableObject {
                 )
                 var file = FileMessage(
                     id: blobId, k: blob.key, n: blob.nonce, name: original,
-                    mime: mime, sz: Int64(saved.data.count), mid: mid
+                    mime: mime, sz: Int64(saved.data.count), mid: mid,
+                    ts: Int64(Date().timeIntervalSince1970 * 1000)
                 )
                 file.exp = self.expiry(peerId)
                 self.transmit(try file.toPayloadJSON(), to: peerId, markMid: mid)
@@ -3664,6 +3670,23 @@ final class ChatStore: ObservableObject {
     func ensureUsernameClaimed(using transport: RelayTransport?) async {
         guard loaded, !provisioningUsername else { return }
         if username.isEmpty {
+            // A reinstall keeps the identity key but not the local handle.
+            // Ask the relay before inventing a new one, otherwise the change
+            // would burn the seven-day window.
+            if let transport,
+               let found = try? await RelayClient(transport: transport)
+                   .usernameFor(uid: myId),
+               UsernameRules.validate(found.name) == nil,
+               crypto.verifyDirectory(
+                   RelayClient.usernamePayload(found.name, uid: myId),
+                   signature: found.signature,
+                   identityId: myId
+               ) {
+                username = found.name
+                usernameClaimedAt = Date()
+                scheduleSave()
+                return
+            }
             username = Self.randomUsername()
             scheduleSave()
             announceAssignedUsername()
@@ -3803,6 +3826,16 @@ final class ChatStore: ObservableObject {
         )
     }
 
+    /// Days left before the handle can be changed again, if it is locked.
+    var usernameChangeDaysRemaining: Int? {
+        let last = UserDefaults.standard.double(forKey: "rm.usernameChangedAt")
+        guard last > 0 else { return nil }
+        let remaining = last + UsernameRules.changeInterval
+            - Date().timeIntervalSince1970
+        guard remaining > 0 else { return nil }
+        return max(1, Int(ceil(remaining / 86_400)))
+    }
+
     /// Claim "@name" for this identity. The relay keeps the first claim, so a
     /// taken name fails; re-claiming our own name is idempotent.
     func claimUsername(
@@ -3810,12 +3843,21 @@ final class ChatStore: ObservableObject {
     ) async throws {
         let name = UsernameRules.normalize(raw)
         if let problem = UsernameRules.validate(name) { throw problem }
+        let changed = !username.isEmpty && name != username
+        if changed, let days = usernameChangeDaysRemaining {
+            throw UsernameRules.ChangeProblem.tooSoon(days: days)
+        }
         guard let transport else { throw InviteError.malformed }
         let payload = RelayClient.usernamePayload(name, uid: myId)
         let signature = try crypto.signDirectory(payload)
         try await RelayClient(transport: transport).claimUsername(
             name: name, uid: myId, signature: signature
         )
+        if changed {
+            UserDefaults.standard.set(
+                Date().timeIntervalSince1970, forKey: "rm.usernameChangedAt"
+            )
+        }
         username = name
         scheduleSave()
     }

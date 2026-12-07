@@ -25,10 +25,6 @@ struct ProfileEditView: View {
     @State private var savingUsername = false
     @State private var error: String?
 
-    private var handle: String? {
-        store.username.isEmpty ? nil : "@" + store.username
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -289,10 +285,7 @@ struct ProfileEditView: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 8) {
-                    Text("@")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(RM.onSurfaceVariant)
-                    TextField("username", text: $usernameDraft)
+                    TextField("user1234abcd", text: $usernameDraft)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.title3)
@@ -328,7 +321,7 @@ struct ProfileEditView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundStyle(RM.primary)
-                        Text("現在のID: @\(store.username)")
+                        Text("現在のID: \(store.username)")
                             .font(.footnote)
                             .foregroundStyle(RM.onSurfaceVariant)
                     }
@@ -394,6 +387,8 @@ struct ProfileEditView: View {
             usernameError = problem.localizedDescription
         } catch RelayError.http(let status, _) where status == 409 {
             usernameError = "このIDは既に使われています。別のIDを選んでください。"
+        } catch RelayError.http(let status, _) where status == 429 {
+            usernameError = "ユーザーIDの変更は7日に1回までです。"
         } catch InviteError.malformed {
             usernameError = "接続できませんでした。通信状態を確認してください。"
         } catch {

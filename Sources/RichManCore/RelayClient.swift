@@ -162,6 +162,27 @@ public final class RelayClient {
         }
     }
 
+    /// Look up the handle currently owned by an identity. Used after a
+    /// reinstall, where the local handle was lost but the identity key (and
+    /// therefore the uid) survived in the keychain.
+    public func usernameFor(
+        uid: String
+    ) async throws -> (name: String, signature: Data)? {
+        let body = try jsonBody(["uid": uid])
+        do {
+            let resp = try await postRaw(
+                "v1/username/byuid", body: body,
+                contentType: Self.jsonType
+            )
+            let obj = try jsonObject(resp.body)
+            guard let name = obj["u"] as? String,
+                  let encoded = obj["s"] as? String else { return nil }
+            return (name, try Base64URL.decode(encoded))
+        } catch RelayError.http(let status, _) where status == 404 {
+            return nil
+        }
+    }
+
     /// Canonical bytes signed by the identity key when claiming a name.
     public static func usernamePayload(_ name: String, uid: String) -> Data {
         Data("richman-username-v1\n\(name)\n\(uid)".utf8)
