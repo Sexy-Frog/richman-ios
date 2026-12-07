@@ -2626,6 +2626,9 @@ final class ChatStore: ObservableObject {
     /// Also used by the emergency passcode while the app is PIN-locked, so it
     /// edits the sealed file when the in-memory state is suspended.
     func clearAllContacts() {
+        for contact in contacts where !contact.official {
+            CallSeal.forget(uid: contact.id)
+        }
         if persistenceEnabled, !loaded {
             guard var state = LocalStore.loadState() else { return }
             let keep = state.contacts.first { $0.official }?.id
@@ -2673,6 +2676,7 @@ final class ChatStore: ObservableObject {
         discardMedia(messagesByPeer[peerId] ?? [])
         contacts.removeAll { $0.id == peerId }
         callContacts.removeAll { $0.id == peerId }
+        CallSeal.forget(uid: peerId)
         pendingCallRecords.removeAll { $0.peerId == peerId }
         messagesByPeer.removeValue(forKey: peerId)
         scheduleSave()
