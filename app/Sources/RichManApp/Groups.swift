@@ -215,6 +215,9 @@ struct GroupChatView: View {
                 .animation(.easeOut(duration: 0.15), value: atBottom)
                 .onChange(of: messages.count) { _ in
                     scrollToLatest(proxy)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        scrollToLatest(proxy, animated: false)
+                    }
                 }
                 .onChange(of: composerFocused) { focused in
                     guard focused else { return }
@@ -223,7 +226,7 @@ struct GroupChatView: View {
                     }
                 }
                 .onAppear {
-                    scrollToLatest(proxy, animated: false)
+                    settleToLatest(proxy)
                 }
                 .onPreferenceChange(BubbleFrameKey.self) {
                     bubbleGeometry.frames = $0
@@ -433,11 +436,29 @@ struct GroupChatView: View {
     private func scrollToLatest(
         _ proxy: ScrollViewProxy, animated: Bool = true
     ) {
-        let work = { proxy.scrollTo("bottom", anchor: .bottom) }
+        let work = {
+            proxy.scrollTo("bottom", anchor: .bottom)
+            if let last = messages.last {
+                proxy.scrollTo(last.id, anchor: .bottom)
+            }
+        }
         if animated {
             withAnimation(.easeOut(duration: 0.2)) { work() }
         } else {
             work()
+        }
+    }
+
+    private func settleToLatest(_ proxy: ScrollViewProxy) {
+        scrollToLatest(proxy, animated: false)
+        DispatchQueue.main.async {
+            scrollToLatest(proxy, animated: false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            scrollToLatest(proxy, animated: false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            scrollToLatest(proxy, animated: false)
         }
     }
 

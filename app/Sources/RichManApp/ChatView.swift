@@ -153,6 +153,9 @@ struct ChatView: View {
                 }
                 .onChange(of: messages.count) { _ in
                     scrollToLatest(proxy)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        scrollToLatest(proxy, animated: false)
+                    }
                 }
                 .onChange(of: composerFocused) { focused in
                     guard focused else { return }
@@ -170,7 +173,7 @@ struct ChatView: View {
                     }
                 }
                 .onAppear {
-                    scrollToLatest(proxy, animated: false)
+                    settleToLatest(proxy)
                 }
                 .onChange(of: scrollTarget) { target in
                     guard let target else { return }
@@ -415,11 +418,34 @@ struct ChatView: View {
     private func scrollToLatest(
         _ proxy: ScrollViewProxy, animated: Bool = true
     ) {
-        let work = { proxy.scrollTo("bottom", anchor: .bottom) }
+        let work = {
+            proxy.scrollTo("bottom", anchor: .bottom)
+            // The sentinel can be outside a not-yet-realised LazyVStack on
+            // the first pass; the last id always exists.
+            if let last = messages.last {
+                proxy.scrollTo(last.id, anchor: .bottom)
+            }
+        }
         if animated {
             withAnimation(.easeOut(duration: 0.2)) { work() }
         } else {
             work()
+        }
+    }
+
+    /// The header/composer and the first LazyVStack layout settle a frame or
+    /// two after onAppear. Retry so opening a chat lands on the newest row,
+    /// not the row just above it.
+    private func settleToLatest(_ proxy: ScrollViewProxy) {
+        scrollToLatest(proxy, animated: false)
+        DispatchQueue.main.async {
+            scrollToLatest(proxy, animated: false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            scrollToLatest(proxy, animated: false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            scrollToLatest(proxy, animated: false)
         }
     }
 
