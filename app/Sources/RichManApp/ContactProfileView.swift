@@ -1,0 +1,392 @@
+import SwiftUI
+import UIKit
+
+/// Signal-style contact profile, opened from the conversation header.
+/// Big avatar, mute/search pills, an encryption card, shared media, help and
+/// the destructive actions.
+struct ContactProfileView: View {
+    let contact: Contact
+    var onSearch: () -> Void = {}
+    var onRemoved: () -> Void = {}
+
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var showRename = false
+    @State private var renameName = ""
+    @State private var showReport = false
+    @State private var confirmClear = false
+    @State private var confirmRemove = false
+
+    private var liveContact: Contact { store.contact(contact.id) ?? contact }
+    private var name: String { liveContact.name }
+    private var muted: Bool { store.isMuted(contact.id) }
+
+    private var media: [ChatMessage] {
+        store.messages(for: contact.id)
+            .filter { $0.kind == .image || $0.kind == .file }
+            .reversed()
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    header
+                    pills
+                    infoCard
+                    notificationRow
+                    mediaSection
+                    helpSection
+                    actionsCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 32)
+            }
+            .background(RM.background)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top) {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(RM.onSurface)
+                            .frame(width: 36, height: 36)
+                            .background(RM.surfaceVariant, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("閉じる")
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .background(RM.background)
+            }
+            .alert("名前を変更", isPresented: $showRename) {
+                TextField("表示名", text: $renameName)
+                Button("保存") {
+                    store.renameContact(contact.id, to: renameName)
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("この端末だけで表示される名前です。")
+            }
+            .sheet(isPresented: $showReport) {
+                ReportSheet(contact: contact).environmentObject(store)
+            }
+            .confirmationDialog(
+                "トークを削除しますか？",
+                isPresented: $confirmClear,
+                titleVisibility: .visible
+            ) {
+                Button("削除", role: .destructive) {
+                    store.clearChat(contact.id)
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("この端末からメッセージ履歴を削除します。友だちは残ります。")
+            }
+            .confirmationDialog(
+                "友だちを削除しますか？",
+                isPresented: $confirmRemove,
+                titleVisibility: .visible
+            ) {
+                Button("削除", role: .destructive) {
+                    store.removeContact(contact.id)
+                    dismiss()
+                    onRemoved()
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("この端末から友だちとトーク履歴を削除します。")
+            }
+        }
+    }
+
+    // MARK: header
+
+    private var header: some View {
+        VStack(spacing: 12) {
+            Avatar(contact: liveContact, size: 112)
+                .padding(.top, 8)
+            HStack(spacing: 6) {
+                Text(name)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(RM.onSurface)
+                    .multilineTextAlignment(.center)
+                if liveContact.verified == true {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.title3)
+                        .foregroundStyle(RM.primary)
+                        .accessibilityLabel("安全番号を確認済み")
+                }
+            }
+            Text(shortId)
+                .font(.caption.monospaced())
+                .foregroundStyle(RM.onSurfaceVariant)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var shortId: String {
+        let id = contact.id
+        guard id.count > 18 else { return id }
+        return String(id.prefix(8)) + "…" + String(id.suffix(6))
+    }
+
+    private var pills: some View {
+        HStack(spacing: 28) {
+            pill(
+                muted ? "ミュート中" : "ミュート",
+                muted ? "bell.slash.fill" : "bell.slash"
+            ) {
+                if muted {
+                    store.mute(contact.id, for: 0)
+                } else {
+                    store.mute(contact.id, for: nil)
+                }
+            }
+            pill("検索", "magnifyingglass") {
+                dismiss()
+                onSearch()
+            }
+        }
+    }
+
+    private func pill(
+        _ title: String,
+        _ icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(RM.onSurface)
+                    .frame(width: 64, height: 52)
+                    .background(RM.surfaceVariant, in: Capsule())
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(RM.onSurfaceVariant)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var infoCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundStyle(RM.onSurfaceVariant)
+                Text("TENKI の暗号化されたトークです")
+                    .font(.subheadline)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "bell")
+                    .foregroundStyle(RM.onSurfaceVariant)
+                Text("メッセージは端末間で暗号化され、サーバーには平文が残りません。")
+                    .font(.subheadline)
+                    .foregroundStyle(RM.onSurfaceVariant)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var notificationRow: some View {
+        Menu {
+            Button("1時間") { store.mute(contact.id, for: 3600) }
+            Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
+            Button("1日") { store.mute(contact.id, for: 86_400) }
+            Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
+            Button("常に") { store.mute(contact.id, for: nil) }
+            if muted {
+                Divider()
+                Button("ミュートを解除") { store.mute(contact.id, for: 0) }
+            }
+        } label: {
+            rowLabel(
+                "音と通知",
+                "speaker.wave.2",
+                detail: muted ? "ミュート中" : nil,
+                chevron: true
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var mediaSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("すべてのメディア")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .padding(.leading, 4)
+            if media.isEmpty {
+                Text("まだ写真やファイルはありません")
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(
+                        RM.surface,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(media.prefix(12))) { message in
+                            mediaTile(message)
+                        }
+                    }
+                    .padding(8)
+                }
+                .background(
+                    RM.surface,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mediaTile(_ message: ChatMessage) -> some View {
+        if message.kind == .image, let name = message.mediaName {
+            MediaThumbnail(name: name, maxWidth: 84, maxHeight: 84)
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: "doc.fill")
+                    .font(.title3)
+                Text(message.body)
+                    .font(.system(size: 9))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(RM.onSurfaceVariant)
+            .frame(width: 84, height: 84)
+            .background(
+                RM.surfaceVariant,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+        }
+    }
+
+    private var helpSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("ヘルプ")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .padding(.leading, 4)
+            VStack(spacing: 0) {
+                Link(destination: URL(string: "https://kelvins.works/richman/support.html")!) {
+                    rowLabel("サポートセンター", "questionmark.circle", chevron: true)
+                }
+                Divider().padding(.leading, 54)
+                Link(destination: URL(string: "mailto:support@kelvins.works")!) {
+                    rowLabel("お問い合わせ", "envelope", chevron: true)
+                }
+            }
+            .background(
+                RM.surface,
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+        }
+    }
+
+    private var actionsCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                renameName = name
+                showRename = true
+            } label: {
+                rowLabel("名前を変更", "pencil", chevron: true)
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                store.setVerified(contact.id, liveContact.verified != true)
+            } label: {
+                rowLabel(
+                    liveContact.verified == true ? "確認済みを取り消す" : "安全番号を確認済みにする",
+                    "checkmark.shield",
+                    chevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                store.setBlocked(contact.id, !store.isBlocked(contact.id))
+            } label: {
+                rowLabel(
+                    store.isBlocked(contact.id) ? "ブロックを解除" : "ブロック",
+                    "hand.raised",
+                    detail: nil,
+                    chevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                showReport = true
+            } label: {
+                rowLabel("通報", "flag", tint: .orange, iconColor: .orange, chevron: true)
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                confirmClear = true
+            } label: {
+                rowLabel("トークを削除", "trash", tint: RM.error, iconColor: RM.error, chevron: false)
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                confirmRemove = true
+            } label: {
+                rowLabel("友だちを削除", "person.badge.minus", tint: RM.error, iconColor: RM.error, chevron: false)
+            }
+            .buttonStyle(.plain)
+        }
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func rowLabel(
+        _ title: String,
+        _ icon: String,
+        detail: String? = nil,
+        tint: Color = RM.onSurface,
+        iconColor: Color? = nil,
+        chevron: Bool
+    ) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundStyle(iconColor ?? RM.onSurfaceVariant)
+                .frame(width: 24)
+            Text(title)
+                .font(.body)
+                .foregroundStyle(tint)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+            }
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+    }
+}

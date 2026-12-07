@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import RichManCore
 
 // MARK: トーク
 
@@ -683,61 +684,84 @@ struct FriendsView: View {
     @State private var showAdd = false
     @State private var reportTarget: Contact?
     @State private var path: [Contact] = []
+    @State private var query = ""
+    @State private var lookup: IDLookup = .idle
 
     private var friends: [Contact] { store.contacts.filter { !$0.official } }
+
+    /// Signal-style search: local name matches first, and an exact user-ID query
+    /// resolves through the relay directory.
+    private var matches: [Contact] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        return friends.filter {
+            $0.name.localizedCaseInsensitiveContains(needle)
+                || $0.id.caseInsensitiveCompare(needle) == .orderedSame
+        }
+    }
+
+    private var normalizedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSelf: Bool { normalizedQuery == store.myId }
+
+    private var looksLikeID: Bool {
+        let value = normalizedQuery
+        guard value.count >= 16 else { return false }
+        let allowed = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        )
+        return value.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if friends.isEmpty {
-                    EmptyState(
-                        icon: "person.2",
-                        title: "友だちがいません",
-                        message: "QRコード（招待コード）を見せ合って友だちを追加します。"
-                    )
-                } else {
-                    List {
-                        ForEach(friends) { friend in
-                            NavigationLink(value: friend) {
-                                FriendRow(contact: friend, blocked: store.isBlocked(friend.id))
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    store.removeContact(friend.id)
-                                } label: {
-                                    Label("削除", systemImage: "trash")
-                                }
-                                Button {
-                                    store.setBlocked(friend.id, !store.isBlocked(friend.id))
-                                } label: {
-                                    Label(
-                                        store.isBlocked(friend.id) ? "解除" : "ブロック",
-                                        systemImage: "hand.raised"
-                                    )
-                                }
-                                .tint(.orange)
-                                Button {
-                                    reportTarget = friend
-                                } label: {
-                                    Label("通報", systemImage: "flag")
-                                }
-                                .tint(.red)
-                            }
-                        }
+                if normalizedQuery.isEmpty {
+                    if friends.isEmpty {
+                        EmptyState(
+                            icon: "person.2",
+                            title: "友だちがいません",
+                            message: "右上のQRコードを見せ合うか、上の検索欄に相手のユーザーIDを貼り付けて追加します。"
+                        )
+                    } else {
+                        friendList
                     }
-                    .listStyle(.plain)
-                    .contentMargins(.bottom, 88, for: .scrollContent)
-                    .navigationDestination(for: Contact.self) { ChatView(contact: $0) }
+                } else {
+                    searchList
                 }
             }
             .navigationTitle("友だち")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                // Have the QR ready by the time 友だちを追加 is tapped.
-                store.prewarmInvite(using: tor.readyTransport)
+            .searchable(text: $query, prompt: "名前またはユーザーIDで検索")
+            .onSubmit(of: .search) {
+                if !matches.isEmpty { return }
+                guard looksLikeID, !isSelf else { return }
+                Task { await lookupID() }
             }
-            .overlay(alignment: .bottomTrailing) {
-                FABButton(label: "友だちを追加") { showAdd = true }
+            .onChange(of: query) { _, _ in
+                lookup = .idle
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAdd = true
+                    } label: {
+                        Image(systemName: "qrcode")
+                    }
+                    .accessibilityLabel("QRコードで追加")
+                }
+            }
+            .onAppear {
+                store.prewarmInvite(using: tor.readyTransport)
+                #if DEBUG
+                if let seeded = UserDefaults.standard.string(
+                    forKey: "rm.friendsQuery"
+                ), query.isEmpty {
+                    query = seeded
+                }
+                #endif
             }
             .sheet(isPresented: $showAdd) {
                 AddFriendView { contact in
@@ -747,9 +771,231 @@ struct FriendsView: View {
                 .environmentObject(store)
                 .environmentObject(tor)
             }
-            .sheet(item: $reportTarget) { ReportSheet(contact: $0).environmentObject(store) }
+            .sheet(item: $reportTarget) {
+                ReportSheet(contact: $0).environmentObject(store)
+            }
         }
     }
+
+    private var friendList: some View {
+        List {
+            ForEach(friends) { friend in
+                NavigationLink(value: friend) {
+                    FriendRow(contact: friend, blocked: store.isBlocked(friend.id))
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        store.removeContact(friend.id)
+                    } label: {
+                        Label("削除", systemImage: "trash")
+                    }
+                    Button {
+                        store.setBlocked(friend.id, !store.isBlocked(friend.id))
+                    } label: {
+                        Label(
+                            store.isBlocked(friend.id) ? "解除" : "ブロック",
+                            systemImage: "hand.raised"
+                        )
+                    }
+                    .tint(.orange)
+                    Button {
+                        reportTarget = friend
+                    } label: {
+                        Label("通報", systemImage: "flag")
+                    }
+                    .tint(.red)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .contentMargins(.bottom, 88, for: .scrollContent)
+        .navigationDestination(for: Contact.self) { ChatView(contact: $0) }
+    }
+
+    private var searchList: some View {
+        List {
+            if !matches.isEmpty {
+                Section("連絡先") {
+                    ForEach(matches) { contact in
+                        NavigationLink(value: contact) {
+                            FriendRow(
+                                contact: contact,
+                                blocked: store.isBlocked(contact.id)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Section {
+                if isSelf {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("これはあなたのIDです", systemImage: "person.crop.circle")
+                            .font(.subheadline.weight(.semibold))
+                        Text("自分のIDは検索対象になりません。相手に共有してください。")
+                            .font(.caption)
+                            .foregroundStyle(RM.onSurfaceVariant)
+                        Button {
+                            UIPasteboard.general.string = store.myId
+                        } label: {
+                            Label("IDをコピー", systemImage: "doc.on.doc")
+                                .font(.footnote.weight(.semibold))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    switch lookup {
+                    case .idle:
+                        Button {
+                            Task { await lookupID() }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "person.badge.plus")
+                                    .foregroundStyle(RM.primary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("IDで追加")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(RM.onSurface)
+                                    Text(shortQuery)
+                                        .font(.caption)
+                                        .foregroundStyle(RM.onSurfaceVariant)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                            }
+                        }
+                        .disabled(!looksLikeID)
+                        .opacity(looksLikeID ? 1 : 0.5)
+                    case .searching:
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("IDを検索中…")
+                                .font(.subheadline)
+                                .foregroundStyle(RM.onSurfaceVariant)
+                        }
+                    case .found(let contact):
+                        Button {
+                            path.append(contact)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Avatar(contact: contact, size: 40)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(contact.name)
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(RM.onSurface)
+                                    Text("トークを開く")
+                                        .font(.caption)
+                                        .foregroundStyle(RM.primary)
+                                }
+                            }
+                        }
+                    case .notFound:
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("見つかりませんでした", systemImage: "questionmark.circle")
+                                .font(.subheadline.weight(.semibold))
+                            Text("IDを確認してください。相手がTENKIを起動していないと、一時的に見つからないことがあります。")
+                                .font(.caption)
+                                .foregroundStyle(RM.onSurfaceVariant)
+                            HStack(spacing: 10) {
+                                Button("再試行") { Task { await lookupID() } }
+                                    .buttonStyle(.borderedProminent)
+                                Button("IDをコピー") {
+                                    UIPasteboard.general.string = normalizedQuery
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    case .failed(let message):
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(message, systemImage: "wifi.exclamationmark")
+                                .font(.subheadline.weight(.semibold))
+                            Button("再試行") { Task { await lookupID() } }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            } header: {
+                Text("ユーザーID")
+            } footer: {
+                if !isSelf {
+                    Text("相手の「自分のID」をそのまま貼り付けてください。QRが使えない時に使えます。")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationDestination(for: Contact.self) { ChatView(contact: $0) }
+    }
+
+    private var shortQuery: String {
+        guard normalizedQuery.count > 24 else { return normalizedQuery }
+        return String(normalizedQuery.prefix(12)) + "…"
+            + String(normalizedQuery.suffix(6))
+    }
+
+    private func lookupID() async {
+        let id = normalizedQuery
+        guard !id.isEmpty, !isSelf else { return }
+        lookup = .searching
+        // A transient relay hiccup used to surface as "not found"; retry once
+        // before telling the user the ID does not exist.
+        for attempt in 0..<2 {
+            if let transport = tor.readyTransport ?? await waitForTransport() {
+                do {
+                    let contact = try await store.addFriend(byId: id, using: transport)
+                    lookup = .found(contact)
+                    return
+                } catch DirectoryLookupError.notFound {
+                    if attempt == 0 {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        continue
+                    }
+                    lookup = .notFound
+                    return
+                } catch InviteError.mismatchedIdentity,
+                        InviteError.mismatchedRouting,
+                        InviteError.mismatchedMailbox {
+                    lookup = .failed(
+                        "IDは見つかりましたが、安全に確認できませんでした。相手のアプリの更新を確認してください。"
+                    )
+                    return
+                } catch InviteError.selfAdd {
+                    lookup = .failed("これはあなたのIDです。")
+                    return
+                } catch {
+                    if attempt == 0 {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        continue
+                    }
+                    lookup = .failed(
+                        "IDを確認できませんでした。通信状態を確認して再試行してください。"
+                    )
+                    return
+                }
+            }
+            if attempt == 0 {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+        lookup = .failed("接続できませんでした。通信状態を確認してください。")
+    }
+
+    private func waitForTransport() async -> RelayTransport? {
+        for _ in 0..<10 {
+            if let transport = tor.readyTransport { return transport }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        return nil
+    }
+}
+
+private enum IDLookup: Equatable {
+    case idle
+    case searching
+    case found(Contact)
+    case notFound
+    case failed(String)
 }
 
 private struct FriendRow: View {

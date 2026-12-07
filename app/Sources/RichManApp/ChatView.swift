@@ -21,6 +21,7 @@ struct ChatView: View {
     #endif
     @State private var showTTL = false
     @State private var showProfile = false
+    @State private var profilePendingSearch = false
     @State private var showRename = false
     @State private var renameName = ""
     @State private var showSafety = false
@@ -167,10 +168,21 @@ struct ChatView: View {
         .background(RM.chatBg)
         // The system bar is hidden, so keep the edge swipe-to-go-back gesture.
         .swipeBackToTalks(geometry: bubbleGeometry, onBack: { dismiss() })
-        .overlay {
-            if showProfile {
-                profilePopup
+        .sheet(isPresented: $showProfile, onDismiss: {
+            if profilePendingSearch {
+                profilePendingSearch = false
+                showSearch = true
             }
+        }) {
+            ContactProfileView(
+                contact: contact,
+                onSearch: {
+                    profilePendingSearch = true
+                    showProfile = false
+                },
+                onRemoved: { dismiss() }
+            )
+            .environmentObject(store)
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -181,6 +193,14 @@ struct ChatView: View {
             store.setActivePeer(contact.id)
             ttlSeconds = store.ttl(for: contact.id)
             store.purgeExpired(contact.id)
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "rm.profile") {
+                Task {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    showProfile = true
+                }
+            }
+            #endif
         }
         .onDisappear {
             store.sendTyping(false, to: contact.id)
@@ -427,80 +447,6 @@ struct ChatView: View {
 
     private func declineInvite(_ message: ChatMessage) {
         store.declineGroupInvite(message, in: contact.id)
-    }
-
-    private var profilePopup: some View {
-        ZStack {
-            Color.black.opacity(0.28)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.15)) { showProfile = false }
-                }
-
-            VStack(spacing: 18) {
-                Avatar(contact: contact, size: 76)
-                Text(contactDisplayName)
-                    .font(.title3.weight(.bold))
-                    .lineLimit(1)
-
-                HStack(spacing: 22) {
-                    popupAction(
-                        icon: store.isMuted(contact.id) ? "bell.slash.fill" : "bell.fill",
-                        title: store.isMuted(contact.id) ? "ミュート解除" : "ミュート"
-                    ) {
-                        store.setMuted(contact.id, !store.isMuted(contact.id))
-                    }
-                    if !isOfficial {
-                        popupAction(icon: "flag", title: "通報") {
-                            withAnimation { showProfile = false }
-                            showReport = true
-                        }
-                        popupAction(
-                            icon: "person.badge.minus",
-                            title: "削除",
-                            tint: RM.error
-                        ) {
-                            withAnimation { showProfile = false }
-                            confirmRemove = true
-                        }
-                    }
-                }
-
-                Button("閉じる") {
-                    withAnimation(.easeOut(duration: 0.15)) { showProfile = false }
-                }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(RM.onSurfaceVariant)
-            }
-            .padding(24)
-            .frame(maxWidth: 320)
-            .background(RM.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 22, y: 8)
-            .padding(30)
-            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-        }
-    }
-
-    private func popupAction(
-        icon: String,
-        title: String,
-        tint: Color = RM.primary,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .frame(width: 48, height: 48)
-                    .background(tint.opacity(0.12), in: Circle())
-                Text(title)
-                    .font(.caption2)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(tint)
-            .frame(width: 72)
-        }
-        .buttonStyle(.plain)
     }
 
     private var officialBanner: some View {

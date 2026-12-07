@@ -24,6 +24,8 @@ struct OutboxItem: Codable {
     let createdAt: Date
 }
 
+enum DirectoryLookupError: Error { case notFound }
+
 @MainActor
 final class ChatStore: ObservableObject {
     @Published var displayName: String
@@ -3488,7 +3490,7 @@ final class ChatStore: ObservableObject {
         guard let transport else { throw InviteError.malformed }
         guard let found = try await RelayClient(transport: transport)
             .fetchDirectory(uid: id) else {
-            throw InviteError.malformed
+            throw DirectoryLookupError.notFound
         }
         guard crypto.verifyDirectory(
             found.bundle, signature: found.signature, identityId: id

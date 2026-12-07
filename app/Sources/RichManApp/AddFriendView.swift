@@ -22,8 +22,6 @@ struct AddFriendView: View {
     @State private var showScanner = false
     @State private var pickedItem: PhotosPickerItem?
     @State private var busy = false
-    @State private var userId = ""
-    @State private var addingById = false
     @State private var generating = true
     @State private var info: String?
     @State private var error: String?
@@ -46,7 +44,7 @@ struct AddFriendView: View {
                     expiry
                     actions
                     refreshButton
-                    idSection
+                    myIdRow
                     if let info {
                         Text(info)
                             .font(.caption)
@@ -217,68 +215,31 @@ struct AddFriendView: View {
         .opacity(busy || generating ? 0.45 : 1)
     }
 
-    private var idSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("ユーザーIDで追加")
-                .font(.headline)
-            HStack(spacing: 8) {
-                TextField("ユーザーID", text: $userId)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
-                Button("追加") { Task { await addById() } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(userId.trimmingCharacters(in: .whitespaces).isEmpty
-                              || addingById)
+    /// The QR screen stays focused: it only shows your own ID with copy, the
+    /// search-with-ID flow lives in the friends list.
+    private var myIdRow: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("自分のID").font(.caption.weight(.semibold))
+                Text(store.myId)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
             }
-            Text("相手の「自分のID」を貼り付けてください。QRやリンクが使えない時に使えます。")
-                .font(.caption2)
-                .foregroundStyle(RM.onSurfaceVariant)
-            Divider()
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("自分のID").font(.caption.weight(.semibold))
-                    Text(store.myId)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(RM.onSurfaceVariant)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
-                Spacer()
-                Button {
-                    UIPasteboard.general.string = store.myId
-                    info = "自分のIDをコピーしました"
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(RM.primary)
+            Spacer()
+            Button {
+                UIPasteboard.general.string = store.myId
+                info = "自分のIDをコピーしました"
+            } label: {
+                Image(systemName: "doc.on.doc")
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(RM.primary)
         }
         .padding(14)
         .background(RM.surface, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private func addById() async {
-        let id = userId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty, !addingById else { return }
-        guard let transport = tor.readyTransport else {
-            error = "接続の準備ができていません。少し待って再試行してください。"
-            return
-        }
-        addingById = true
-        error = nil
-        info = nil
-        defer { addingById = false }
-        do {
-            let contact = try await store.addFriend(byId: id, using: transport)
-            info = "\(contact.name) さんを追加しました"
-            userId = ""
-            onAdded?(contact)
-        } catch {
-            self.error = "このIDのユーザーが見つかりません。IDを確認してください。"
-        }
     }
 
     private func actionLabel(_ title: String, _ icon: String) -> some View {

@@ -140,6 +140,8 @@ jobs:
             > shots/zone-log.txt 2>&1 || true
           shoot addfriend -rm.addFriend 1
           shoot chat -rm.chat demo-alice
+          shoot profile -rm.chat demo-alice -rm.profile 1
+          shoot friendsearch -rm.tab 1 -rm.friendsQuery demo-a
           shoot official -rm.chat official
           shoot group -rm.group demo-group
           shoot call -rm.call active -rm.chat demo-alice
