@@ -215,7 +215,7 @@ struct RootView: View {
                 backgroundedAt = Date()
                 // Calls need the relay for signaling while the screen is
                 // locked; everything else detaches as before.
-                if calls.phase == .idle {
+                if calls.phase == .idle && !CallKitManager.shared.isRinging {
                     store.attachRelayFactory(nil)
                 }
                 PrivacyStorage.wipeCaches()

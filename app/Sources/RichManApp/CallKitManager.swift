@@ -20,6 +20,12 @@ final class CallKitManager: NSObject {
     private var registry: PKPushRegistry?
     private var callUUID = UUID()
     private var activeSystemCall = false
+
+    /// True while CallKit is showing a ringing call. The app must keep its
+    /// relay attached during this window: Signal's CallKit adaptor answers and
+    /// sends the accepted message from the background, and detaching here made
+    /// the answer silently undeliverable.
+    var isRinging: Bool { activeSystemCall }
     private var generation = 0
     private var started = false
     private var pendingBox: String?
