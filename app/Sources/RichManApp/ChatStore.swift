@@ -3691,6 +3691,20 @@ final class ChatStore: ObservableObject {
         return "user" + String(raw.prefix(12))
     }
 
+    /// Per-chat notification sound; falls back to the global toggle.
+    func notificationSound(for peerId: String) -> Bool {
+        if let value = UserDefaults.standard.object(
+            forKey: "rm.sound.\(peerId)"
+        ) as? Bool {
+            return value
+        }
+        return UserDefaults.standard.object(forKey: "rm.sound") as? Bool ?? true
+    }
+
+    func setNotificationSound(_ on: Bool, for peerId: String) {
+        UserDefaults.standard.set(on, forKey: "rm.sound.\(peerId)")
+    }
+
     func setBio(_ text: String) {
         let trimmed = String(
             text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160)

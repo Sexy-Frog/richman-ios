@@ -326,6 +326,7 @@ private struct PrivacyZoneSettingsView: View {
 
 private struct NotificationSettingsView: View {
     @AppStorage("rm.preview") private var previewInNotifications = false
+    @AppStorage("rm.sound") private var notificationSound = true
     @State private var permission: UNAuthorizationStatus = .notDetermined
 
     var body: some View {
@@ -341,6 +342,7 @@ private struct NotificationSettingsView: View {
                     .font(.footnote.weight(.semibold))
                 }
                 Toggle("アプリ内の通知に本文を表示", isOn: $previewInNotifications)
+                Toggle("通知音", isOn: $notificationSound)
             } footer: {
                 Text("アプリが動いている間のローカル通知に本文を表示します。本文は通知センターに一時的に残るため、端末を他人に渡す場面ではオフにしてください。アプリを閉じている時のAPNs通知は、内容をサーバーに送らない設計のため「新しいメッセージ」のみ表示されます。")
             }
@@ -513,9 +515,16 @@ private struct DataSettingsView: View {
     @State private var confirmClearChats = false
     @State private var confirmClearFriends = false
     @State private var confirmDeleteAccount = false
+    @State private var storageText = "計算中…"
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent("ストレージ使用量", value: storageText)
+            } footer: {
+                Text("この端末のメディアと状態ファイルの合計です。")
+            }
+
             Section {
                 Button("トークを全部消す", role: .destructive) {
                     confirmClearChats = true
@@ -551,6 +560,7 @@ private struct DataSettingsView: View {
         }
         .navigationTitle("データ")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { storageText = Self.storageUsage() }
         .confirmationDialog(
             "トークを全部消しますか？",
             isPresented: $confirmClearChats,
@@ -583,6 +593,27 @@ private struct DataSettingsView: View {
         } message: {
             Text("鍵・友だち・トーク・設定を完全に削除し、最初の設定に戻ります。元に戻せません。")
         }
+    }
+
+    private static func storageUsage() -> String {
+        let fm = FileManager.default
+        guard let base = fm.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first else { return "—" }
+        var total: Int64 = 0
+        if let enumerator = fm.enumerator(
+            at: base, includingPropertiesForKeys: [.fileSizeKey]
+        ) {
+            for case let url as URL in enumerator {
+                let size = (try? url.resourceValues(
+                    forKeys: [.fileSizeKey]
+                ).fileSize) ?? 0
+                total += Int64(size)
+            }
+        }
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: total)
     }
 }
 

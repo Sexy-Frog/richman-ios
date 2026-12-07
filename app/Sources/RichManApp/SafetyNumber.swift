@@ -40,6 +40,7 @@ struct SafetyNumberView: View {
     let myId: String
     let peerId: String
     let peerName: String
+    @EnvironmentObject private var store: ChatStore
     @Environment(\.dismiss) private var dismiss
 
     private var groups: [String] { SafetyNumber.groups(myId: myId, peerId: peerId) }
@@ -87,6 +88,19 @@ struct SafetyNumberView: View {
                             .font(.footnote.weight(.semibold))
                     }
                     .buttonStyle(.bordered)
+
+                    let verified = store.contact(peerId)?.verified == true
+                    Button {
+                        store.setVerified(peerId, !verified)
+                    } label: {
+                        Label(
+                            verified ? "確認済みを取り消す" : "確認済みにする",
+                            systemImage: verified
+                                ? "shield.slash" : "checkmark.shield.fill"
+                        )
+                        .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
                     Text(peerName)
                         .font(.caption)
                         .foregroundStyle(RM.onSurfaceVariant)

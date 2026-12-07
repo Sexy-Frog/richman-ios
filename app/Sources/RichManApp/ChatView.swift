@@ -60,7 +60,6 @@ struct ChatView: View {
             } else if isBlocked {
                 blockedBanner
             }
-            if ttlSeconds > 0 { ttlBanner }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -627,29 +626,9 @@ struct ChatView: View {
 
     private var overflowMenu: some View {
         Menu {
-            Button(
-                isBlocked ? "ブロックを解除" : "ブロック",
-                systemImage: isBlocked ? "hand.raised.slash" : "hand.raised"
-            ) {
-                store.setBlocked(contact.id, !isBlocked)
-            }
             Button("名前を変更", systemImage: "pencil") {
                 renameName = contactDisplayName
                 showRename = true
-            }
-            if !isOfficial {
-                Button("安全番号を確認", systemImage: "checkmark.shield") {
-                    showSafety = true
-                }
-                Button(
-                    contact.verified == true
-                        ? "確認済みを取り消す"
-                        : "確認済みにする",
-                    systemImage: contact.verified == true
-                        ? "shield.slash" : "checkmark.shield.fill"
-                ) {
-                    store.setVerified(contact.id, contact.verified != true)
-                }
             }
             Button("トーク内を検索", systemImage: "magnifyingglass") {
                 showSearch = true
@@ -676,9 +655,6 @@ struct ChatView: View {
                     systemImage: store.isMuted(contact.id)
                         ? "bell.slash" : "bell"
                 )
-            }
-            Button("通報", systemImage: "flag", role: .destructive) {
-                showReport = true
             }
             Divider()
             Button("トークを削除", systemImage: "trash", role: .destructive) {

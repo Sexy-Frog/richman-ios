@@ -34,7 +34,7 @@ final class NotificationManager {
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
         content.title = showPreview ? name : "TENKI"
         content.body = showPreview ? (preview ?? "新しいメッセージ") : "新しいメッセージ"
-        content.sound = .default
+        content.sound = sound(for: peerId) ? .default : nil
         if let peerId { content.userInfo["peer"] = peerId }
         add(content)
     }
@@ -47,6 +47,16 @@ final class NotificationManager {
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         add(content)
+    }
+
+    /// Global toggle plus an optional per-chat override.
+    private func sound(for peerId: String?) -> Bool {
+        let defaults = UserDefaults.standard
+        if let peerId,
+           let per = defaults.object(forKey: "rm.sound.\(peerId)") as? Bool {
+            return per
+        }
+        return defaults.object(forKey: "rm.sound") as? Bool ?? true
     }
 
     private func add(_ content: UNMutableNotificationContent) {

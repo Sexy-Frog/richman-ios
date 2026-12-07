@@ -147,7 +147,6 @@ struct GroupChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             groupHeader
-            if ttlSeconds > 0 { ttlBanner }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -1127,6 +1126,27 @@ struct GroupInfoView: View {
                 )
             }
             .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+            HStack(spacing: 14) {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .frame(width: 24)
+                Text("通知音")
+                    .font(.body)
+                    .foregroundStyle(RM.onSurface)
+                Spacer(minLength: 8)
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { store.notificationSound(for: group.id) },
+                        set: { store.setNotificationSound($0, for: group.id) }
+                    )
+                )
+                .labelsHidden()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
             if isOwner {
                 Divider().padding(.leading, 54)
                 Button {

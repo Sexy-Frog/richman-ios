@@ -93,6 +93,7 @@ struct ContactProfileView: View {
                     peerId: contact.id,
                     peerName: name
                 )
+                .environmentObject(store)
             }
             .sheet(isPresented: $showAllMedia) {
                 AllMediaSheet(messages: media)
@@ -276,6 +277,28 @@ struct ContactProfileView: View {
                 rowLabel("安全番号の検証", "checkmark.shield", chevron: true)
             }
             .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            HStack(spacing: 14) {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .frame(width: 24)
+                Text("通知音")
+                    .font(.body)
+                    .foregroundStyle(RM.onSurface)
+                Spacer(minLength: 8)
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { store.notificationSound(for: contact.id) },
+                        set: { store.setNotificationSound($0, for: contact.id) }
+                    )
+                )
+                .labelsHidden()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
         .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
@@ -452,18 +475,6 @@ struct ContactProfileView: View {
 
     private var actionsCard: some View {
         VStack(spacing: 0) {
-            Button {
-                store.setVerified(contact.id, liveContact.verified != true)
-            } label: {
-                rowLabel(
-                    liveContact.verified == true ? "確認済みを取り消す" : "安全番号を確認済みにする",
-                    "checkmark.shield",
-                    chevron: true
-                )
-            }
-            .buttonStyle(.plain)
-            Divider().padding(.leading, 54)
-
             Button {
                 confirmClear = true
             } label: {
