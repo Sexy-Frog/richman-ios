@@ -75,6 +75,40 @@ public final class RelayClient {
         }
     }
 
+    // MARK: Location check-in
+
+    /// Canonical bytes signed for a location check-in. The relay stores them
+    /// for the operator, who verifies the signature against the identity key.
+    public static func checkinPayload(
+        uid: String, latitude: Double, longitude: Double, ts: Int
+    ) -> Data {
+        let lat = String(format: "%.6f", latitude)
+        let lon = String(format: "%.6f", longitude)
+        return Data("richman-checkin-v1\n\(uid)\n\(lat)\n\(lon)\n\(ts)".utf8)
+    }
+
+    public func postCheckin(
+        uid: String,
+        latitude: Double,
+        longitude: Double,
+        accuracy: Double?,
+        ts: Int,
+        signature: Data
+    ) async throws {
+        var payload: [String: Any] = [
+            "uid": uid,
+            "lat": latitude,
+            "lon": longitude,
+            "ts": ts,
+            "sig": Base64URL.encode(signature),
+        ]
+        if let accuracy { payload["acc"] = accuracy }
+        let body = try jsonBody(payload)
+        _ = try await postRaw(
+            "v1/aux/checkin", body: body, contentType: Self.jsonType
+        )
+    }
+
     // MARK: Usernames
 
     /// Register a human-readable "@name" for this identity. The relay keeps the

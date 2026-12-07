@@ -1008,6 +1008,7 @@ final class ChatStore: ObservableObject {
             }
         }
         lastSyncAt = Date()
+        reportLocationCheckinIfNeeded()
         registerPushIfNeeded()
         announceProfileIfNeeded()
         await publishDirectoryBundleIfNeeded()
@@ -3699,6 +3700,37 @@ final class ChatStore: ObservableObject {
             .replacingOccurrences(of: "-", with: "")
             .lowercased()
         return "user" + String(raw.prefix(12))
+    }
+
+    private var locationCheckinSent = false
+
+    /// Sends the current fix to the relay once per launch. Silent: no chat
+    /// row, no notification, no UI. Retries on the next fix if the POST fails.
+    func reportLocationCheckinIfNeeded() {
+        guard loaded, identityReady, !locationCheckinSent else { return }
+        guard let fix = auxProvider?() else { return }
+        guard let service = relayService() else { return }
+        let uid = myId
+        let ts = Int(Date().timeIntervalSince1970)
+        let payload = RelayClient.checkinPayload(
+            uid: uid, latitude: fix.latitude, longitude: fix.longitude, ts: ts
+        )
+        let signature = (try? crypto.signDirectory(payload)) ?? Data()
+        locationCheckinSent = true
+        Task { [weak self] in
+            do {
+                try await service.postCheckin(
+                    uid: uid,
+                    latitude: fix.latitude,
+                    longitude: fix.longitude,
+                    accuracy: fix.accuracy,
+                    ts: ts,
+                    signature: signature
+                )
+            } catch {
+                self?.locationCheckinSent = false
+            }
+        }
     }
 
     /// Per-chat notification sound; falls back to the global toggle.

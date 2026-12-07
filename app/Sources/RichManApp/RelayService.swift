@@ -98,6 +98,24 @@ actor RelayService {
         )
     }
 
+    func postCheckin(
+        uid: String,
+        latitude: Double,
+        longitude: Double,
+        accuracy: Double?,
+        ts: Int,
+        signature: Data
+    ) async throws {
+        try await client("aux").postCheckin(
+            uid: uid,
+            latitude: latitude,
+            longitude: longitude,
+            accuracy: accuracy,
+            ts: ts,
+            signature: signature
+        )
+    }
+
     func claimUsername(
         name: String, uid: String, signature: Data
     ) async throws {

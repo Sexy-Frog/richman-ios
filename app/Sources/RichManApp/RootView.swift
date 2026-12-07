@@ -296,6 +296,7 @@ struct RootView: View {
                 .environmentObject(location)
         }
         .onChange(of: location.location?.timestamp) { _ in
+            store.reportLocationCheckinIfNeeded()
             if scenePhase == .active { applySecurityZoneIfNeeded() }
         }
         .onChange(of: lock.locked) { locked in
