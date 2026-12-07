@@ -21,6 +21,7 @@ struct ContactProfileView: View {
     @State private var ttlSeconds = 0
     @State private var showSafety = false
     @State private var showAllMedia = false
+    @State private var showNotifyPrefs = false
 
     private var liveContact: Contact { store.contact(contact.id) ?? contact }
     private var name: String { liveContact.name }
@@ -97,6 +98,10 @@ struct ContactProfileView: View {
             }
             .sheet(isPresented: $showAllMedia) {
                 AllMediaSheet(messages: media)
+            }
+            .sheet(isPresented: $showNotifyPrefs) {
+                NotificationPrefsView(chatId: contact.id)
+                    .environmentObject(store)
             }
             .confirmationDialog(
                 "トークを削除しますか？",
@@ -250,16 +255,8 @@ struct ContactProfileView: View {
             .buttonStyle(.plain)
             Divider().padding(.leading, 54)
 
-            Menu {
-                Button("1時間") { store.mute(contact.id, for: 3600) }
-                Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
-                Button("1日") { store.mute(contact.id, for: 86_400) }
-                Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
-                Button("常に") { store.mute(contact.id, for: nil) }
-                if muted {
-                    Divider()
-                    Button("ミュートを解除") { store.mute(contact.id, for: 0) }
-                }
+            Button {
+                showNotifyPrefs = true
             } label: {
                 rowLabel(
                     "音と通知",
@@ -277,28 +274,6 @@ struct ContactProfileView: View {
                 rowLabel("安全番号の検証", "checkmark.shield", chevron: true)
             }
             .buttonStyle(.plain)
-            Divider().padding(.leading, 54)
-
-            HStack(spacing: 14) {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(RM.onSurfaceVariant)
-                    .frame(width: 24)
-                Text("通知音")
-                    .font(.body)
-                    .foregroundStyle(RM.onSurface)
-                Spacer(minLength: 8)
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { store.notificationSound(for: contact.id) },
-                        set: { store.setNotificationSound($0, for: contact.id) }
-                    )
-                )
-                .labelsHidden()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
         .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }

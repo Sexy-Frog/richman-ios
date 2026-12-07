@@ -2425,6 +2425,7 @@ final class ChatStore: ObservableObject {
     }
 
     func markRead(_ peerId: String) {
+        NotificationManager.shared.cancelUnreadReminder(peerId: peerId)
         if let i = contacts.firstIndex(where: { $0.id == peerId }) {
             contacts[i].unread = 0
             updateBadge()
@@ -2477,6 +2478,7 @@ final class ChatStore: ObservableObject {
     }
 
     func markGroupRead(_ groupId: String) {
+        NotificationManager.shared.cancelUnreadReminder(peerId: groupId)
         guard let index = groups.firstIndex(where: { $0.id == groupId }) else { return }
         groups[index].unread = 0
         updateBadge()
@@ -2502,7 +2504,12 @@ final class ChatStore: ObservableObject {
         scheduleSave()
         if isOpen, sendReceipt {
             sendReadReceipts(peerId)
-        } else if notify, !isMuted(peerId), UIApplication.shared.applicationState != .active {
+        } else if notify, isMuted(peerId) {
+            NotificationManager.shared.scheduleUnreadReminder(
+                peerId: peerId,
+                name: contact(peerId)?.name ?? "TENKI"
+            )
+        } else if notify, UIApplication.shared.applicationState != .active {
             NotificationManager.shared.message(
                 from: contact(peerId)?.name ?? "TENKI",
                 preview: preview,
@@ -3448,7 +3455,12 @@ final class ChatStore: ObservableObject {
             case .text: preview = message.body
             }
             let mentioned = message.mentions?.contains(crypto.myId) == true
-            if !isMuted(groupId) {
+            if isMuted(groupId) {
+                NotificationManager.shared.scheduleUnreadReminder(
+                    peerId: groupId,
+                    name: group(groupId)?.name ?? "グループ"
+                )
+            } else {
                 NotificationManager.shared.message(
                     from: message.senderName ?? group(groupId)?.name ?? "グループ",
                     preview: mentioned ? "あなた宛て: \(preview)" : preview

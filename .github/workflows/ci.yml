@@ -68,6 +68,14 @@ jobs:
             -c "Print :RMRelayHost" \
             build/Build/Products/Debug-iphonesimulator/RichMan.app/Info.plist
 
+      - name: Verify notification sounds are bundled
+        working-directory: app
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/RichMan.app
+          for f in ping.wav chime.wav drop.wav; do
+            test -f "$APP/$f" || { echo "::error::missing $f"; exit 1; }
+          done
+
       - name: Verify App Store resources (privacy manifest + app icon)
         working-directory: app
         run: |

@@ -134,9 +134,11 @@ struct GroupChatView: View {
     @State private var showInfo = false
     @State private var showTTL = false
     @State private var ttlSeconds = 0
+    @State private var showNotifyPrefs = false
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showAttach = false
+    @State private var showCamera = false
     @State private var photoItem: PhotosPickerItem?
     @State private var bubbleGeometry = ChatBubbleGeometry()
     @Environment(\.dismiss) private var dismiss
@@ -213,10 +215,19 @@ struct GroupChatView: View {
             }
         }
         .onDisappear { store.setActiveGroup(nil) }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                if let data = image.jpegData(compressionQuality: 0.85) {
+                    store.sendImage(toGroup: group.id, data: data)
+                }
+            }
+            .ignoresSafeArea()
+        }
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
                 onPhotos: { showPhotos = true },
-                onFiles: { showFiles = true }
+                onFiles: { showFiles = true },
+                onCamera: { showCamera = true }
             )
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
@@ -840,6 +851,10 @@ struct GroupInfoView: View {
             .sheet(isPresented: $showMedia) {
                 AllMediaSheet(messages: groupMedia)
             }
+            .sheet(isPresented: $showNotifyPrefs) {
+                NotificationPrefsView(chatId: group.id, isGroup: true)
+                    .environmentObject(store)
+            }
             .sheet(isPresented: $showTTL, onDismiss: {
                 store.setGroupTTL(ttlSeconds, for: groupId)
             }) {
@@ -1111,16 +1126,8 @@ struct GroupInfoView: View {
             }
             .buttonStyle(.plain)
             Divider().padding(.leading, 54)
-            Menu {
-                Button("1時間") { store.mute(group.id, for: 3600) }
-                Button("8時間") { store.mute(group.id, for: 8 * 3600) }
-                Button("1日") { store.mute(group.id, for: 86_400) }
-                Button("1週間") { store.mute(group.id, for: 7 * 86_400) }
-                Button("常に") { store.mute(group.id, for: nil) }
-                if store.isMuted(group.id) {
-                    Divider()
-                    Button("ミュートを解除") { store.mute(group.id, for: 0) }
-                }
+            Button {
+                showNotifyPrefs = true
             } label: {
                 row(
                     "音と通知",
@@ -1130,27 +1137,6 @@ struct GroupInfoView: View {
                 )
             }
             .buttonStyle(.plain)
-            Divider().padding(.leading, 54)
-            HStack(spacing: 14) {
-                Image(systemName: "speaker.wave.2.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(RM.onSurfaceVariant)
-                    .frame(width: 24)
-                Text("通知音")
-                    .font(.body)
-                    .foregroundStyle(RM.onSurface)
-                Spacer(minLength: 8)
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { store.notificationSound(for: group.id) },
-                        set: { store.setNotificationSound($0, for: group.id) }
-                    )
-                )
-                .labelsHidden()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
             if isOwner {
                 Divider().padding(.leading, 54)
                 Button {

@@ -36,6 +36,7 @@ struct ChatView: View {
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showAttach = false
+    @State private var showCamera = false
     @State private var photoItem: PhotosPickerItem?
     @State private var ttlSeconds = 0
     @State private var imagePreview: ImagePreview?
@@ -210,10 +211,19 @@ struct ChatView: View {
         .sheet(item: $infoMessage) { message in
             MessageInfoSheet(message: message, peerName: contactDisplayName)
         }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                if let data = image.jpegData(compressionQuality: 0.85) {
+                    store.sendImage(to: contact.id, data: data)
+                }
+            }
+            .ignoresSafeArea()
+        }
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
                 onPhotos: { showPhotos = true },
-                onFiles: { showFiles = true }
+                onFiles: { showFiles = true },
+                onCamera: { showCamera = true }
             )
         }
         .sheet(isPresented: $showSearch) {
@@ -1513,11 +1523,18 @@ private struct ChatSearchView: View {
 struct AttachmentSheet: View {
     let onPhotos: () -> Void
     let onFiles: () -> Void
+    var onCamera: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 22) {
             HStack(spacing: 28) {
+                if CameraPicker.isAvailable, let onCamera {
+                    tile("カメラ", "camera.fill", Color.green) {
+                        dismiss()
+                        onCamera()
+                    }
+                }
                 tile("写真", "photo.on.rectangle", Brand.signalBlue) {
                     dismiss()
                     onPhotos()

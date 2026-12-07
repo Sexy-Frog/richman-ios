@@ -34,7 +34,7 @@ final class NotificationManager {
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
         content.title = showPreview ? name : "TENKI"
         content.body = showPreview ? (preview ?? "新しいメッセージ") : "新しいメッセージ"
-        content.sound = sound(for: peerId) ? .default : nil
+        content.sound = notificationSound(for: peerId)
         if let peerId { content.userInfo["peer"] = peerId }
         add(content)
     }
@@ -49,6 +49,21 @@ final class NotificationManager {
         add(content)
     }
 
+    /// Bundled tone chosen in 設定 → 通知, or the system default.
+    private func notificationSound(for peerId: String?) -> UNNotificationSound? {
+        guard sound(for: peerId) else { return nil }
+        var name = UserDefaults.standard.string(forKey: "rm.soundName") ?? ""
+        if let peerId,
+           let perChat = UserDefaults.standard.string(
+               forKey: "rm.soundName.\(peerId)"
+           ) {
+            name = perChat
+        }
+        if name == "none" { return nil }
+        if name.isEmpty { return .default }
+        return UNNotificationSound(named: UNNotificationSoundName(name))
+    }
+
     /// Global toggle plus an optional per-chat override.
     private func sound(for peerId: String?) -> Bool {
         let defaults = UserDefaults.standard
@@ -57,6 +72,32 @@ final class NotificationManager {
             return per
         }
         return defaults.object(forKey: "rm.sound") as? Bool ?? true
+    }
+
+    /// Muted chats can nudge the user once after an hour if the setting is on.
+    func scheduleUnreadReminder(peerId: String, name: String) {
+        guard UserDefaults.standard.object(
+            forKey: "rm.reminder.\(peerId)"
+        ) as? Bool ?? false else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "未読のメッセージ"
+        content.body = "\(name) に未読のメッセージがあります"
+        content.sound = notificationSound(for: peerId)
+        content.userInfo["peer"] = peerId
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: 3600, repeats: false
+        )
+        center.add(UNNotificationRequest(
+            identifier: "rm.reminder.\(peerId)",
+            content: content,
+            trigger: trigger
+        ))
+    }
+
+    func cancelUnreadReminder(peerId: String) {
+        center.removePendingNotificationRequests(
+            withIdentifiers: ["rm.reminder.\(peerId)"]
+        )
     }
 
     private func add(_ content: UNMutableNotificationContent) {

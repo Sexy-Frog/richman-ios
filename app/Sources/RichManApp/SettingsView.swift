@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import AVFoundation
+import AudioToolbox
 import PhotosUI
 import RichManCore
 
@@ -327,6 +329,8 @@ private struct PrivacyZoneSettingsView: View {
 private struct NotificationSettingsView: View {
     @AppStorage("rm.preview") private var previewInNotifications = false
     @AppStorage("rm.sound") private var notificationSound = true
+    @AppStorage("rm.soundName") private var notificationSoundName = ""
+    @State private var previewPlayer: AVAudioPlayer?
     @State private var permission: UNAuthorizationStatus = .notDetermined
 
     var body: some View {
@@ -343,6 +347,17 @@ private struct NotificationSettingsView: View {
                 }
                 Toggle("アプリ内の通知に本文を表示", isOn: $previewInNotifications)
                 Toggle("通知音", isOn: $notificationSound)
+                if notificationSound {
+                    Picker("通知音の種類", selection: $notificationSoundName) {
+                        Text("デフォルト").tag("")
+                        Text("ピン").tag("ping.wav")
+                        Text("チャイム").tag("chime.wav")
+                        Text("ドロップ").tag("drop.wav")
+                        Text("なし").tag("none")
+                    }
+                    Button("試聴") { previewSound() }
+                        .font(.footnote.weight(.semibold))
+                }
             } footer: {
                 Text("アプリが動いている間のローカル通知に本文を表示します。本文は通知センターに一時的に残るため、端末を他人に渡す場面ではオフにしてください。アプリを閉じている時のAPNs通知は、内容をサーバーに送らない設計のため「新しいメッセージ」のみ表示されます。")
             }
@@ -354,6 +369,20 @@ private struct NotificationSettingsView: View {
                 DispatchQueue.main.async { permission = settings.authorizationStatus }
             }
         }
+    }
+
+    private func previewSound() {
+        let name = notificationSoundName
+        guard !name.isEmpty, name != "none" else {
+            AudioServicesPlaySystemSound(1007)
+            return
+        }
+        let base = (name as NSString).deletingPathExtension
+        guard let url = Bundle.main.url(
+            forResource: base, withExtension: "wav"
+        ) else { return }
+        previewPlayer = try? AVAudioPlayer(contentsOf: url)
+        previewPlayer?.play()
     }
 
     private var permissionText: String {
