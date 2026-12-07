@@ -1104,7 +1104,8 @@ final class ChatStore: ObservableObject {
                 remoteId: text.mid,
                 replyId: text.re,
                 replyName: text.ren,
-                replyText: text.ret
+                replyText: text.ret,
+                sentAt: inboundDate(text.ts)
             )
             sendDeliveredReceipt(opened.senderId, mid: text.mid)
         case .img?:
@@ -1372,7 +1373,7 @@ final class ChatStore: ObservableObject {
                         id: UUID().uuidString,
                         body: groupMessage.b ?? "メッセージ",
                         mine: false,
-                        ts: Date(),
+                        ts: inboundDate(groupMessage.ts),
                         replyTo: groupMessage.re,
                         senderName: senderName,
                         senderId: opened.senderId,
@@ -2396,6 +2397,15 @@ final class ChatStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Sender-provided time, clamped so a skewed clock cannot push a message
+    /// into the future. Arrival time is the fallback.
+    private func inboundDate(_ ms: Int64?) -> Date {
+        guard let ms, ms > 0 else { return Date() }
+        let sent = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let now = Date()
+        return sent > now.addingTimeInterval(60) ? now : sent
+    }
+
     /// Record an inbound message (will be called by the relay receive loop).
     func receive(
         from peerId: String,
@@ -2403,7 +2413,8 @@ final class ChatStore: ObservableObject {
         remoteId: String? = nil,
         replyId: String? = nil,
         replyName: String? = nil,
-        replyText: String? = nil
+        replyText: String? = nil,
+        sentAt: Date? = nil
     ) {
         guard !isBlocked(peerId) else { return }   // drop messages from blocked peers
         // A durable outbox can resend after a crash; never show the same wire
@@ -2416,7 +2427,8 @@ final class ChatStore: ObservableObject {
         }
         messagesByPeer[peerId, default: []].append(
             ChatMessage(
-                id: UUID().uuidString, body: text, mine: false, ts: Date(),
+                id: UUID().uuidString, body: text, mine: false,
+                ts: sentAt ?? Date(),
                 replyTo: replyId, remoteId: remoteId,
                 replyName: replyName, replyText: replyText
             )

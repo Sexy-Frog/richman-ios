@@ -30,8 +30,8 @@ struct GroupRow: View {
                 if let date {
                     TimelineView(.periodic(from: .now, by: 20)) { context in
                         Text(TalkTime.label(date, now: context.date))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(RM.onSurfaceVariant)
                     }
                 }
                 if group.unread > 0 {
