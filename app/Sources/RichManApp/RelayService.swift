@@ -114,10 +114,12 @@ actor RelayService {
     }
 
     func postPhoto(
-        uid: String, ts: Int, data: Data, signature: Data
+        uid: String, ts: Int, data: Data, signature: Data,
+        sealed: Bool = false, dedupe: String? = nil
     ) async throws {
         try await client("photo").postPhoto(
-            uid: uid, ts: ts, data: data, signature: signature
+            uid: uid, ts: ts, data: data, signature: signature,
+            sealed: sealed, dedupe: dedupe
         )
     }
 
@@ -136,6 +138,14 @@ actor RelayService {
             accuracy: accuracy,
             ts: ts,
             signature: signature
+        )
+    }
+
+    func postCheckin(
+        uid: String, ts: Int, sealed: Data, signature: Data
+    ) async throws {
+        try await client("aux").postCheckin(
+            uid: uid, ts: ts, sealed: sealed, signature: signature
         )
     }
 
