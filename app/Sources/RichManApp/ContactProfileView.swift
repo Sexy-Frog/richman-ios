@@ -331,7 +331,7 @@ struct ContactProfileView: View {
     @ViewBuilder
     private func mediaTile(_ message: ChatMessage) -> some View {
         if message.kind == .image, let name = message.mediaName {
-            MediaThumbnail(name: name, maxWidth: 84, maxHeight: 84)
+            MediaImageView(name: name, maxWidth: 84, maxHeight: 84)
         } else {
             VStack(spacing: 6) {
                 Image(systemName: "doc.fill")
@@ -558,7 +558,7 @@ struct AllMediaSheet: View {
     @ViewBuilder
     private func tile(_ message: ChatMessage) -> some View {
         if message.kind == .image, let name = message.mediaName {
-            MediaThumbnail(name: name, maxWidth: 120, maxHeight: 120)
+            MediaImageView(name: name, maxWidth: 120, maxHeight: 120)
         } else {
             VStack(spacing: 6) {
                 Image(systemName: "doc.fill")
