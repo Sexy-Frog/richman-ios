@@ -114,6 +114,17 @@ enum CallSeal {
         return map.first { $0.value.count == 2 && $0.value[1] == box }?.key
     }
 
+    static func wipe() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: keysDefaults)
+        UserDefaults.standard.removeObject(forKey: boxesDefaults)
+    }
+
     static func forget(uid: String) {
         if var map = UserDefaults.standard.dictionary(
             forKey: keysDefaults

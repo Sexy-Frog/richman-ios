@@ -2714,6 +2714,7 @@ final class ChatStore: ObservableObject {
         LocalStore.wipe()
         MediaStore.clearAll()
         crypto.wipeLocalState()
+        CallSeal.wipe()
         #if DEBUG
         auxHistory.removeAll()
         saveAuxHistory()
