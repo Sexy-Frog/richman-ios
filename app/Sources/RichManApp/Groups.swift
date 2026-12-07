@@ -1242,7 +1242,7 @@ struct GroupInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { showEdit = false }
+                    Button("キャンセル") { activeSheet = nil }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
@@ -1251,7 +1251,7 @@ struct GroupInfoView: View {
                             name: editName,
                             desc: editDesc
                         )
-                        showEdit = false
+                        activeSheet = nil
                     }
                     .disabled(
                         editName.trimmingCharacters(in: .whitespaces).isEmpty
