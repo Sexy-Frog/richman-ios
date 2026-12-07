@@ -44,6 +44,11 @@ struct ChatView: View {
     @State private var imagePreview: ImagePreview?
     @State private var confirmClearChat = false
     @State private var bubbleGeometry = ChatBubbleGeometry()
+    /// Row frames and the viewport rect, used to derive the read boundary the
+    /// way Signal does (`lastVisibleSortId`).
+    @State private var visibility = ChatVisibilityTracker()
+    @State private var screenProbe: ChatScreenProbe?
+    @State private var readAckTimer: Timer?
     @State private var joinedGroup: ChatGroup?
     @Environment(\.dismiss) private var dismiss
 
@@ -72,6 +77,7 @@ struct ChatView: View {
                                 unreadDividerRow
                             }
                             chatRow(pair.element, index: pair.offset)
+                                .chatRowBounds(pair.element.id)
                         }
                         if store.isTyping(contact.id) {
                             typingBubble
@@ -99,24 +105,31 @@ struct ChatView: View {
                 }
                 .background(
                     GeometryReader { g in
+                        let frame = g.frame(in: .global)
+                        Color.clear.preference(
+                            key: ChatViewportRectKey.self, value: frame
+                        )
                         Color.clear.preference(
                             key: ChatViewportBottomKey.self,
-                            value: g.frame(in: .global).maxY
+                            value: frame.maxY
                         )
                     }
                 )
                 .onPreferenceChange(ChatBottomYKey.self) { y in
                     bottomY = y
                     atBottom = bottomY <= viewportBottom + 28
-                    store.setActivePeerVisible(atBottom)
                 }
                 .onPreferenceChange(ChatViewportBottomKey.self) { y in
                     viewportBottom = y
                     atBottom = bottomY <= viewportBottom + 28
-                    store.setActivePeerVisible(atBottom)
                 }
-                .onChange(of: atBottom) { bottom in
-                    store.setActivePeerVisible(bottom)
+                .onPreferenceChange(ChatViewportRectKey.self) { rect in
+                    visibility.viewport = rect
+                    ackVisibleRows()
+                }
+                .onPreferenceChange(ChatRowBoundsKey.self) { frames in
+                    visibility.rowBounds = frames
+                    ackVisibleRows()
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
@@ -157,6 +170,12 @@ struct ChatView: View {
                     }
                 }
                 .onChange(of: messages.count) { _ in
+                    // Signal keeps the reader's position while they are
+                    // scrolled up. Yanking to the bottom marked messages read
+                    // that were never on screen, so only follow the newest
+                    // row when it is already visible (or it is our own send).
+                    let sentByMe = messages.last?.mine == true
+                    guard atBottom || sentByMe else { return }
                     scrollToLatest(proxy)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                         scrollToLatest(proxy, animated: false)
@@ -169,6 +188,7 @@ struct ChatView: View {
                     }
                 }
                 .onChange(of: store.isTyping(contact.id)) { typing in
+                    guard atBottom else { return }
                     withAnimation(.easeOut(duration: 0.2)) {
                         if typing {
                             proxy.scrollTo("typing", anchor: .bottom)
@@ -179,6 +199,7 @@ struct ChatView: View {
                 }
                 .onAppear {
                     settleToLatest(proxy)
+                    startReadAckTimer()
                 }
                 .onChange(of: scrollTarget) { target in
                     guard let target else { return }
@@ -216,6 +237,15 @@ struct ChatView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .background(
+            ChatScreenProbeView { probe in
+                if screenProbe !== probe {
+                    screenProbe = probe
+                    ackVisibleRows()
+                }
+            }
+            .frame(width: 0, height: 0)
+        )
         .onAppear {
             // Capture the divider before the unread counter is cleared.
             unreadDivider = store.unreadDividerId(contact.id)
@@ -234,6 +264,7 @@ struct ChatView: View {
         }
         .onDisappear {
             store.sendTyping(false, to: contact.id)
+            stopReadAckTimer()
             store.setActivePeer(nil)
         }
         .onChange(of: draft) { text in
@@ -435,6 +466,54 @@ struct ChatView: View {
             withAnimation(.easeOut(duration: 0.2)) { work() }
         } else {
             work()
+        }
+    }
+
+    /// Signal runs a 0.1 s read timer while the conversation is on screen
+    /// (`startReadTimer` -> `markVisibleMessagesAsRead`). This is the same
+    /// idea: only messages that have actually been visible get acknowledged.
+    private func startReadAckTimer() {
+        readAckTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { _ in
+            ackVisibleRows()
+        }
+        readAckTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        ackVisibleRows()
+    }
+
+    private func stopReadAckTimer() {
+        readAckTimer?.invalidate()
+        readAckTimer = nil
+    }
+
+    /// Ported from Signal's `markVisibleMessagesAsRead`: the bottom-most row
+    /// inside the viewport is the read boundary and everything at or above it
+    /// is marked read. Rows below the viewport are never acknowledged. The
+    /// view must be on screen (no sheet, no covered window) and the app in the
+    /// foreground, matching Signal's guards.
+    private func ackVisibleRows() {
+        guard let probe = screenProbe, probe.isOnScreen else { return }
+        guard UIApplication.shared.applicationState == .active else { return }
+        let viewport = visibility.viewport
+        guard viewport.height > 1, !messages.isEmpty else { return }
+
+        let top = viewport.minY
+        let bottom = viewport.maxY
+        var boundary: Int?
+        for (index, message) in messages.enumerated() {
+            guard let frame = visibility.rowBounds[message.id] else { continue }
+            // Partially visible counts, exactly like Signal's
+            // percentOfIndexPathVisibleAboveBottom > 0 check.
+            if frame.maxY > top, frame.minY < bottom {
+                boundary = index
+            }
+        }
+        guard let boundary else { return }
+        // Defer the store mutation: preference callbacks run inside a layout
+        // pass, and publishing from there is undefined behaviour in SwiftUI.
+        DispatchQueue.main.async {
+            store.markRead(contact.id, throughIndex: boundary)
         }
     }
 

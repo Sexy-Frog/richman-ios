@@ -214,6 +214,8 @@ struct GroupChatView: View {
                 }
                 .animation(.easeOut(duration: 0.15), value: atBottom)
                 .onChange(of: messages.count) { _ in
+                    let sentByMe = messages.last?.mine == true
+                    guard atBottom || sentByMe else { return }
                     scrollToLatest(proxy)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                         scrollToLatest(proxy, animated: false)

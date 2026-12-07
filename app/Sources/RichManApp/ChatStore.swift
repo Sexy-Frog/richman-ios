@@ -465,26 +465,9 @@ final class ChatStore: ObservableObject {
     func setActivePeer(_ peerId: String?) {
         let changed = activePeer != peerId
         activePeer = peerId
-        if changed || peerId == nil { activePeerVisible = false }
         // Re-target the long-poll so the open chat receives instantly.
         if changed, relayServiceInstance != nil {
             startPolling()
-        }
-    }
-
-    /// Called by the chat view when the newest row is actually visible.
-    /// Opening a chat no longer marks everything read; only a visible,
-    /// foreground conversation does.
-    func setActivePeerVisible(_ visible: Bool) {
-        guard activePeer != nil else {
-            activePeerVisible = false
-            return
-        }
-        guard visible != activePeerVisible else { return }
-        activePeerVisible = visible
-        if visible, let peer = activePeer,
-           UIApplication.shared.applicationState == .active {
-            markRead(peer)
         }
     }
 
@@ -495,7 +478,6 @@ final class ChatStore: ObservableObject {
 
     /// Chat currently on screen (read receipts / no unread while open).
     private var activePeer: String?
-    private var activePeerVisible = false
     private var activeGroup: String?
     private var sentReceipts: Set<String> = []
     /// Wired by RootView: one-shot position for optional replies.
@@ -2517,6 +2499,24 @@ final class ChatStore: ObservableObject {
         sendReadReceipts(peerId)
     }
 
+    /// Signal's read rule (`markVisibleMessagesAsRead`): the oldest rows are
+    /// already behind the reader, so everything up to the bottom-most visible
+    /// row counts as read. Nothing below that row is ever acknowledged, which
+    /// is what stops a chat from looking read before it has been read.
+    func markRead(_ peerId: String, throughIndex index: Int) {
+        guard activePeer == peerId, index >= 0,
+              let list = messagesByPeer[peerId], !list.isEmpty else { return }
+        NotificationManager.shared.cancelUnreadReminder(peerId: peerId)
+        if let i = contacts.firstIndex(where: { $0.id == peerId }),
+           contacts[i].unread != 0 {
+            contacts[i].unread = 0
+            updateBadge()
+            scheduleSave()
+        }
+        let upper = min(index, list.count - 1)
+        sendReadReceipts(peerId, upTo: upper)
+    }
+
     /// Signal batches receipts: a burst of five photos produces one envelope,
     /// not five. Coalesce for 400 ms per peer, then send a single receipt.
     private func sendDeliveredReceipt(_ peerId: String, mid: String?) {
@@ -2545,18 +2545,27 @@ final class ChatStore: ObservableObject {
     }
 
     /// Ack the peer's inbound mids once (Android sends `{"t":"read","ids":[]}`).
-    private func sendReadReceipts(_ peerId: String) {
+    /// `upTo` limits the acknowledgement to messages at or before that row,
+    /// mirroring Signal's `beforeSortId`.
+    private func sendReadReceipts(_ peerId: String, upTo: Int? = nil) {
         let enabled = UserDefaults.standard.object(
             forKey: "rm.readReceipts"
         ) as? Bool ?? true
         guard enabled else { return }
-        let mids = (messagesByPeer[peerId] ?? [])
+        let list = messagesByPeer[peerId] ?? []
+        guard !list.isEmpty else { return }
+        let upper = min(upTo ?? list.count - 1, list.count - 1)
+        guard upper >= 0 else { return }
+        let mids = list[0...upper]
             .filter { !$0.mine }
             .compactMap(\.remoteId)
-            .filter { !sentReceipts.contains($0) }
+            .filter { !$0.isEmpty && !sentReceipts.contains($0) }
         guard !mids.isEmpty else { return }
-        sentReceipts.formUnion(mids)
-        guard let json = try? ReadReceipt(ids: mids).toPayloadJSON() else { return }
+        let capped = Array(mids.prefix(500))
+        sentReceipts.formUnion(capped)
+        guard let json = try? ReadReceipt(ids: capped).toPayloadJSON() else {
+            return
+        }
         transmit(json, to: peerId, markMid: "", silent: true)
     }
 
@@ -2572,11 +2581,11 @@ final class ChatStore: ObservableObject {
     private func noteIncoming(
         _ peerId: String,
         preview: String,
-        notify: Bool,
-        sendReceipt: Bool = true
+        notify: Bool
     ) {
+        // Signal suppresses notifications for the conversation that is on
+        // screen, but read receipts are driven by the visible-row timer above.
         let isOpen = activePeer == peerId
-            && activePeerVisible
             && UIApplication.shared.applicationState == .active
         if hiddenIds.contains(peerId) {
             setHidden(peerId, false)
@@ -2587,9 +2596,10 @@ final class ChatStore: ObservableObject {
         }
         updateBadge()
         scheduleSave()
-        if isOpen, sendReceipt {
-            sendReadReceipts(peerId)
-        } else if notify, isMuted(peerId) {
+        // Read receipts come from the visible-row timer, not from arrival:
+        // a message that lands while the reader is scrolled up must stay
+        // unread until it is actually on screen (Signal's behaviour).
+        if !isOpen, notify, isMuted(peerId) {
             NotificationManager.shared.scheduleUnreadReminder(
                 peerId: peerId,
                 name: contact(peerId)?.name ?? "TENKI"

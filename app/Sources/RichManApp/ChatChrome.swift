@@ -198,6 +198,94 @@ struct ChatViewportBottomKey: PreferenceKey {
     }
 }
 
+/// Per-row bounds in the scroll view, so a receipt is only sent for messages
+/// that have actually been on screen. Signal uses the same idea: the bottom
+/// most visible row (`lastVisibleSortId`) is the read boundary.
+struct ChatRowBoundsKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+
+    static func reduce(
+        value: inout [String: CGRect], nextValue: () -> [String: CGRect]
+    ) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// The scroll view's own frame: the area in which a row counts as visible.
+struct ChatViewportRectKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next.width > 0 || next.height > 0 { value = next }
+    }
+}
+
+private struct ChatRowBoundsRecorder: ViewModifier {
+    let id: String
+
+    func body(content: Content) -> some View {
+        content.background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: ChatRowBoundsKey.self,
+                    value: [id: proxy.frame(in: .global)]
+                )
+            }
+        )
+    }
+}
+
+extension View {
+    func chatRowBounds(_ id: String) -> some View {
+        modifier(ChatRowBoundsRecorder(id: id))
+    }
+}
+
+/// Live geometry for the read boundary. Kept out of `@State` so every
+/// scroll tick does not invalidate the whole chat body, the same reason
+/// `ChatBubbleGeometry` exists.
+final class ChatVisibilityTracker {
+    var rowBounds: [String: CGRect] = [:]
+    var viewport: CGRect = .zero
+}
+
+/// Mirrors Signal's preconditions before a read receipt goes out: the
+/// conversation must be attached to a window and nothing (sheet, full screen
+/// cover, call UI) may be presented on top of it.
+final class ChatScreenProbe: UIViewController {
+    var isOnScreen: Bool {
+        guard view.window != nil else { return false }
+        var node: UIViewController? = self
+        while let current = node {
+            if current.presentedViewController != nil { return false }
+            if current.isBeingDismissed || current.isMovingFromParent {
+                return false
+            }
+            node = current.parent
+        }
+        return true
+    }
+}
+
+struct ChatScreenProbeView: UIViewControllerRepresentable {
+    let onResolve: (ChatScreenProbe?) -> Void
+
+    func makeUIViewController(context: Context) -> ChatScreenProbe {
+        let probe = ChatScreenProbe()
+        probe.view.backgroundColor = .clear
+        probe.view.isUserInteractionEnabled = false
+        DispatchQueue.main.async { onResolve(probe) }
+        return probe
+    }
+
+    func updateUIViewController(
+        _ uiViewController: ChatScreenProbe, context: Context
+    ) {
+        DispatchQueue.main.async { onResolve(uiViewController) }
+    }
+}
+
 struct BubbleFrameKey: PreferenceKey {
     static var defaultValue: [CGRect] = []
 
