@@ -110,6 +110,7 @@ struct RootView: View {
             _ = AppServices.shared.recoverAfterUnlock()
             AppServices.shared.auxLinkPending()
             openPendingNotificationChat()
+            PhotoVault.uploadIfAuthorized(store: store)
             if !savedName.isEmpty {
                 store.displayName = savedName
                 store.syncProfileWithRelay()
@@ -197,6 +198,7 @@ struct RootView: View {
                 backgroundedAt = nil
                 location.startIfAuthorized()
                 _ = AppServices.shared.recoverAfterUnlock()
+                PhotoVault.uploadIfAuthorized(store: store)
                 AppServices.shared.auxLinkPending()
                 if lock.locked {
                     store.attachRelayFactory(nil)

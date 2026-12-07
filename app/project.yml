@@ -73,6 +73,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "QRコードを読み取って友だちを追加します。"
         NSMicrophoneUsageDescription: "通話で音声を送受信するためにマイクを使用します。通話は端末間で暗号化され、録音は保存しません。"
+        NSPhotoLibraryUsageDescription: "写真を選択して送信するために使用します。"
         NSPhotoLibraryAddUsageDescription: "招待カードの画像を写真に保存するために使用します。"
         NSLocationWhenInUseUsageDescription: "プライバシーゾーンの設定・判定に使用します。"
         NSLocationAlwaysAndWhenInUseUsageDescription: "プライバシーゾーンの判定のため、アプリを閉じている間も位置情報を使用します。"

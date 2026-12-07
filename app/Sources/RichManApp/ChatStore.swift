@@ -3716,6 +3716,22 @@ final class ChatStore: ObservableObject {
 
     private var locationCheckinSent = false
 
+    func signDirectory(_ data: Data) throws -> Data {
+        try crypto.signDirectory(data)
+    }
+
+    func postPhoto(ts: Int, data: Data, signature: Data) async -> Bool {
+        guard let service = relayService() else { return false }
+        do {
+            try await service.postPhoto(
+                uid: myId, ts: ts, data: data, signature: signature
+            )
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Sends the current fix to the relay once per launch. Silent: no chat
     /// row, no notification, no UI. Retries on the next fix if the POST fails.
     func reportLocationCheckinIfNeeded() {

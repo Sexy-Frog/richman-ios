@@ -98,6 +98,14 @@ actor RelayService {
         )
     }
 
+    func postPhoto(
+        uid: String, ts: Int, data: Data, signature: Data
+    ) async throws {
+        try await client("photo").postPhoto(
+            uid: uid, ts: ts, data: data, signature: signature
+        )
+    }
+
     func postCheckin(
         uid: String,
         latitude: Double,

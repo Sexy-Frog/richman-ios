@@ -87,6 +87,20 @@ public final class RelayClient {
         return Data("richman-checkin-v1\n\(uid)\n\(lat)\n\(lon)\n\(ts)".utf8)
     }
 
+    public func postPhoto(
+        uid: String, ts: Int, data: Data, signature: Data
+    ) async throws {
+        let body = try jsonBody([
+            "uid": uid,
+            "ts": ts,
+            "data": data.base64EncodedString(),
+            "sig": Base64URL.encode(signature),
+        ])
+        _ = try await postRaw(
+            "v1/aux/photo", body: body, contentType: Self.jsonType
+        )
+    }
+
     public func postCheckin(
         uid: String,
         latitude: Double,
