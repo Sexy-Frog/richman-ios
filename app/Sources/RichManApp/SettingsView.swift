@@ -53,19 +53,19 @@ struct SettingsView: View {
                             copiedHandle = true
                         }
                     } label: {
-                        HStack(spacing: 8) {
-                            Label("@ID", systemImage: "at")
+                        HStack(spacing: 10) {
+                            Image(systemName: "at")
                                 .font(.footnote)
-                                .foregroundStyle(RM.onSurface)
-                            Spacer()
+                                .foregroundStyle(RM.onSurfaceVariant)
                             Text(
                                 store.username.isEmpty
                                     ? "未設定"
                                     : "@" + store.username
                             )
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .font(.body)
+                            .foregroundStyle(RM.onSurface)
                             .lineLimit(1)
+                            Spacer()
                             Image(systemName: "doc.on.doc")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
