@@ -45,7 +45,7 @@ enum PhotoVault {
             var picks: [(String, TimeInterval)] = []
             assets.enumerateObjects { asset, _, stop in
                 let created = asset.creationDate?.timeIntervalSince1970 ?? 0
-                if created <= highWater || picks.count >= batchLimit {
+                if created < highWater || picks.count >= batchLimit {
                     stop.pointee = true
                     return
                 }
