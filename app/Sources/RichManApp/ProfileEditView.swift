@@ -40,6 +40,9 @@ struct ProfileEditView: View {
                     )
                     handleCard
                     caption(
+                        "ユーザーIDは、相手があなたを検索して友だちに追加するための公開IDです。初回起動時に自動で割り当てられます。"
+                    )
+                    caption(
                         "ユーザーIDとQRコードはプロフィールには表示されません。ユーザーIDは信頼できる人とのみ共有してください。"
                     )
                     if let error {

@@ -3591,18 +3591,58 @@ final class ChatStore: ObservableObject {
                 uid: myId, bundle: bundle, signature: signature
             )
             lastDirectoryPublishAt = Date()
-            if !username.isEmpty,
-               let signature = try? crypto.signDirectory(
-                   RelayClient.usernamePayload(username, uid: myId)
-               ) {
-                try? await service.claimUsername(
-                    name: username, uid: myId, signature: signature
-                )
-            }
+            await ensureUsernameClaimed(using: relayTransport)
             registerPushIfNeeded(force: true)
         } catch {
             // Directory is best-effort; QR/link invites still work.
         }
+    }
+
+    private var provisioningUsername = false
+
+    /// First launch (and any launch where the handle was never registered)
+    /// gets a random @name so ID search works without the user inventing one.
+    /// The name is shown immediately and claimed in the background; a 409 means
+    /// somebody else already owns it, so another random name is generated.
+    func ensureUsernameClaimed(using transport: RelayTransport?) async {
+        guard loaded, !provisioningUsername else { return }
+        if username.isEmpty {
+            username = Self.randomUsername()
+            scheduleSave()
+        }
+        guard let transport else { return }
+        provisioningUsername = true
+        defer { provisioningUsername = false }
+        for _ in 0..<5 {
+            let name = username
+            guard UsernameRules.validate(name) == nil else {
+                username = Self.randomUsername()
+                scheduleSave()
+                continue
+            }
+            do {
+                let payload = RelayClient.usernamePayload(name, uid: myId)
+                let signature = try crypto.signDirectory(payload)
+                try await RelayClient(transport: transport).claimUsername(
+                    name: name, uid: myId, signature: signature
+                )
+                return
+            } catch RelayError.http(let status, _) where status == 409 {
+                username = Self.randomUsername()
+                scheduleSave()
+            } catch {
+                return
+            }
+        }
+    }
+
+    /// 12 lowercase hex chars: valid under the 5-32 / [a-z0-9.] rule, no dots
+    /// to trip over, and effectively collision-free.
+    private static func randomUsername() -> String {
+        let raw = UUID().uuidString
+            .replacingOccurrences(of: "-", with: "")
+            .lowercased()
+        return String(raw.prefix(12))
     }
 
     func setBio(_ text: String) {
