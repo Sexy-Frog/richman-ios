@@ -83,6 +83,9 @@ final class ChatStore: ObservableObject {
     /// Messages whose first delivery attempt failed. They are retried until
     /// the relay accepts them (Signal keeps a similar outbox).
     private var outbox: [OutboxItem] = []
+    /// Mids whose delivery receipt has not been sent yet, per peer.
+    private var pendingDelivered: [String: Set<String>] = [:]
+    private var deliveredFlushTask: Task<Void, Never>?
     private var outboxTask: Task<Void, Never>?
     /// Call signaling/audio hooks, wired by RootView to `CallStore`.
     var onCallSignal: ((String, CallSignal) -> Void)?
@@ -1831,8 +1834,12 @@ final class ChatStore: ObservableObject {
                         }
                         return
                     }
+                    // Exponential backoff with jitter so a relay hiccup does
+                    // not turn into a retry storm from every device.
+                    let backoff = min(30.0, pow(2.0, Double(attempt)))
+                        + Double.random(in: 0...0.35) * Double(attempt)
                     try? await Task.sleep(
-                        nanoseconds: UInt64(attempt) * 1_000_000_000
+                        nanoseconds: UInt64(backoff * 1_000_000_000)
                     )
                 }
             }
@@ -2326,11 +2333,31 @@ final class ChatStore: ObservableObject {
         sendReadReceipts(peerId)
     }
 
+    /// Signal batches receipts: a burst of five photos produces one envelope,
+    /// not five. Coalesce for 400 ms per peer, then send a single receipt.
     private func sendDeliveredReceipt(_ peerId: String, mid: String?) {
-        guard let mid, !mid.isEmpty,
-              let json = try? DeliveredReceipt(ids: [mid]).toPayloadJSON()
-        else { return }
-        transmit(json, to: peerId, markMid: "", silent: true)
+        guard let mid, !mid.isEmpty else { return }
+        pendingDelivered[peerId, default: []].insert(mid)
+        guard deliveredFlushTask == nil else { return }
+        deliveredFlushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self else { return }
+            await self.flushDeliveredReceipts()
+        }
+    }
+
+    private func flushDeliveredReceipts() async {
+        deliveredFlushTask = nil
+        let pending = pendingDelivered
+        pendingDelivered.removeAll()
+        for (peerId, ids) in pending {
+            let capped = Array(ids).sorted().prefix(200)
+            guard !capped.isEmpty,
+                  let json = try? DeliveredReceipt(
+                      ids: Array(capped)
+                  ).toPayloadJSON() else { continue }
+            transmit(json, to: peerId, markMid: "", silent: true)
+        }
     }
 
     /// Ack the peer's inbound mids once (Android sends `{"t":"read","ids":[]}`).

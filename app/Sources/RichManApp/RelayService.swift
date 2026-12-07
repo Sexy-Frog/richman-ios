@@ -98,6 +98,20 @@ actor RelayService {
         )
     }
 
+    func claimUsername(
+        name: String, uid: String, signature: Data
+    ) async throws {
+        try await client("username").claimUsername(
+            name: name, uid: uid, signature: signature
+        )
+    }
+
+    func resolveUsername(
+        _ name: String
+    ) async throws -> (uid: String, signature: Data)? {
+        try await client("username").resolveUsername(name)
+    }
+
     func fetchDirectory(
         uid: String
     ) async throws -> (bundle: Data, signature: Data)? {

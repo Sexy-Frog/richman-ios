@@ -482,15 +482,21 @@ final class CallAudioEngine {
         // Take the codec work out of the lock: Opus encoding on the capture
         // thread must not block the playback path's queue bookkeeping.
         lock.lock()
-        let isMuted = muted
-        pending.append(contentsOf: samples)
+        if muted {
+            // Signal's WebRTC sender keeps the RTP cadence while muted (DTX /
+            // comfort noise). Dropping packets here made the peer's jitter
+            // buffer grow and stretched the PLC tail, so send encoded silence.
+            pending.append(contentsOf: repeatElement(0, count: samples.count))
+        } else {
+            pending.append(contentsOf: samples)
+        }
         var work: [[Int16]] = []
         while pending.count >= chunkSamples {
             work.append(Array(pending.prefix(chunkSamples)))
             pending.removeFirst(chunkSamples)
         }
         lock.unlock()
-        guard !isMuted, !work.isEmpty else { return }
+        guard !work.isEmpty else { return }
 
         var chunks: [Data] = []
         for chunk in work {
