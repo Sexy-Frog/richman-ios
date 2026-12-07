@@ -957,7 +957,9 @@ struct FriendsView: View {
         // A transient relay hiccup used to surface as "not found"; retry once
         // before telling the user the ID does not exist.
         for attempt in 0..<2 {
-            if let transport = tor.readyTransport ?? await waitForTransport() {
+            var ready = tor.readyTransport
+            if ready == nil { ready = await waitForTransport() }
+            if let transport = ready {
                 do {
                     let contact = try await store.addFriend(byId: id, using: transport)
                     lookup = .found(contact)
