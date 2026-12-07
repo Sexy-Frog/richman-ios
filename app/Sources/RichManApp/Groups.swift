@@ -134,7 +134,6 @@ struct GroupChatView: View {
     @State private var showInfo = false
     @State private var showTTL = false
     @State private var ttlSeconds = 0
-    @State private var showNotifyPrefs = false
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showAttach = false
@@ -775,6 +774,7 @@ struct GroupInfoView: View {
     @State private var showMedia = false
     @State private var showTTL = false
     @State private var ttlSeconds = 0
+    @State private var showNotifyPrefs = false
 
     private var group: ChatGroup? { store.group(groupId) }
     private var isOwner: Bool { group?.ownerId == store.myId }
