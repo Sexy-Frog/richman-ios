@@ -1034,7 +1034,7 @@ private struct MessageBubble: View {
                     onOpenImage(name)
                 }
             } else {
-                Label("画像", systemImage: "photo")
+                Label("待機中", systemImage: "clock")
                     .foregroundStyle(textColor)
             }
         case .location:
@@ -1140,7 +1140,7 @@ private struct MessageBubble: View {
             ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)
         } ?? "ファイル"
         return message.mediaName == nil
-            ? "\(size)・受信待ち"
+            ? "\(size)・待機中"
             : "\(size)・タップで共有"
     }
 

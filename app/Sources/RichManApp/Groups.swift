@@ -678,7 +678,7 @@ private struct GroupBubble: View {
             if let name = message.mediaName {
                 MediaImageView(name: name)
             } else {
-                Label("画像", systemImage: "photo")
+                Label("待機中", systemImage: "clock")
                     .foregroundStyle(textColor)
             }
         case .file:
@@ -726,7 +726,7 @@ private struct GroupBubble: View {
             ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)
         } ?? "ファイル"
         return message.mediaName == nil
-            ? "\(size)・受信待ち"
+            ? "\(size)・待機中"
             : "\(size)・タップで共有"
     }
 }
