@@ -60,6 +60,8 @@ struct RootView: View {
             Group {
                 if lock.locked {
                     LockScreenView(onWipe: performEmergencyAction)
+                } else if IntegrityGuard.isBlocked {
+                    IntegrityBlockedView()
                 } else if let gid = debugGroupId, let group = store.group(gid) {
                     NavigationStack { GroupChatView(group: group) }
                 } else if let peer = debugChatPeer, let contact = store.contact(peer) {

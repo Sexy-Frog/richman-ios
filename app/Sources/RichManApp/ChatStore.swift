@@ -535,6 +535,16 @@ final class ChatStore: ObservableObject {
         startPolling shouldStartPolling: Bool = true
     ) {
         if factory == nil { stopEventChannel() }
+        // A decrypted or instrumented Release build gets no transport at all:
+        // the app is end-to-end encrypted, so without the relay it is inert.
+        if factory != nil && IntegrityGuard.isBlocked {
+            relayFactory = nil
+            relayTransport = nil
+            relayServiceInstance = nil
+            pollTask?.cancel()
+            pollTask = nil
+            return
+        }
         if factory == nil && relayFactory == nil && relayServiceInstance == nil {
             return
         }
