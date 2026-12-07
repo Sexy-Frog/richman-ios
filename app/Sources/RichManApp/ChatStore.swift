@@ -389,7 +389,7 @@ final class ChatStore: ObservableObject {
     func broadcastPresence(_ online: Bool) {
         let enabled = UserDefaults.standard.object(
             forKey: "rm.presence"
-        ) as? Bool ?? true
+        ) as? Bool ?? false
         guard enabled, loaded, identityReady else { return }
         guard let json = try? PresenceMessage(on: online).toPayloadJSON() else {
             return

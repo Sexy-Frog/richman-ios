@@ -421,7 +421,7 @@ struct ChatView: View {
         if isOfficial { return "公式アカウント" }
         let enabled = UserDefaults.standard.object(
             forKey: "rm.presence"
-        ) as? Bool ?? true
+        ) as? Bool ?? false
         guard enabled, let c = store.contact(contact.id) else {
             return "端末間暗号化"
         }
@@ -949,8 +949,9 @@ private struct MessageBubble: View {
     /// Signal's meta row: time and delivery state on their own line, pinned to
     /// the bottom-right corner of the bubble.
     private var footerRow: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { context in
         HStack(spacing: 4) {
-            Text(ChatTime.label(message.ts))
+            Text(ChatTime.shortLabel(message.ts, now: context.date))
                 .font(.system(size: 12))
                 .foregroundStyle(stampColor)
             if timerOn {
@@ -960,6 +961,7 @@ private struct MessageBubble: View {
                     .accessibilityLabel("消えるメッセージ")
             }
             if message.mine { deliveryMark }
+        }
         }
     }
 
@@ -1132,7 +1134,7 @@ private struct MessageBubble: View {
 /// Online / last-seen presentation shared by the chat header and talk rows.
 enum PresenceUI {
     static var enabled: Bool {
-        UserDefaults.standard.object(forKey: "rm.presence") as? Bool ?? true
+        UserDefaults.standard.object(forKey: "rm.presence") as? Bool ?? false
     }
 
     static func isOnline(_ contact: Contact, at now: Date = Date()) -> Bool {

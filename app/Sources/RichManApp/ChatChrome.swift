@@ -158,6 +158,16 @@ enum ChatTime {
         clock.string(from: date)
     }
 
+    /// Fresh messages read like Signal: "たった今" / "N分前" and then fall back
+    /// to the normal clock. Callers re-render through a TimelineView so the
+    /// wording advances in real time.
+    static func shortLabel(_ date: Date, now: Date = Date()) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "たった今" }
+        if seconds < 3600 { return "\(Int(seconds / 60))分前" }
+        return label(date)
+    }
+
     /// Signal's divider wording: 今日 / 昨日 / weekday / full date.
     static func dayLabel(_ date: Date) -> String {
         let calendar = Calendar.current

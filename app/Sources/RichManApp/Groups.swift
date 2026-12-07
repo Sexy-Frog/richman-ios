@@ -28,9 +28,11 @@ struct GroupRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 5) {
                 if let date {
-                    Text(TalkTime.label(date))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                    TimelineView(.periodic(from: .now, by: 20)) { context in
+                        Text(TalkTime.label(date, now: context.date))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 if group.unread > 0 {
                     Text("\(group.unread)")
@@ -612,8 +614,9 @@ private struct GroupBubble: View {
     }
 
     private var footerRow: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { context in
         HStack(spacing: 4) {
-            Text(ChatTime.label(message.ts))
+            Text(ChatTime.shortLabel(message.ts, now: context.date))
                 .font(.system(size: 12))
                 .foregroundStyle(stampColor)
             if timerOn {
@@ -623,6 +626,7 @@ private struct GroupBubble: View {
                     .accessibilityLabel("消えるメッセージ")
             }
             if message.mine { deliveryMark }
+        }
         }
     }
 

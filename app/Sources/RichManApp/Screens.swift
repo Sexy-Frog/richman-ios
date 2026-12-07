@@ -543,9 +543,11 @@ private struct ContactRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 5) {
                 if let date {
-                    Text(TalkTime.label(date))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                    TimelineView(.periodic(from: .now, by: 20)) { context in
+                        Text(TalkTime.label(date, now: context.date))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 HStack(spacing: 4) {
                     if muted {
@@ -601,6 +603,9 @@ enum TalkTime {
     }()
 
     static func label(_ date: Date, now: Date = Date()) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "たった今" }
+        if seconds < 3600 { return "\(Int(seconds / 60))分前" }
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return time.string(from: date) }
         if calendar.isDateInYesterday(date) { return "昨日" }

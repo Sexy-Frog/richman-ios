@@ -372,7 +372,7 @@ private struct SecuritySettingsView: View {
     @EnvironmentObject private var lock: LockStore
     @EnvironmentObject private var store: ChatStore
     @AppStorage("rm.autoLockSeconds") private var autoLockSeconds = 30
-    @AppStorage("rm.presence") private var sharePresence = true
+    @AppStorage("rm.presence") private var sharePresence = false
     @AppStorage("rm.readReceipts") private var sendReadReceipts = true
     @AppStorage("rm.typing") private var sendTyping = true
 
