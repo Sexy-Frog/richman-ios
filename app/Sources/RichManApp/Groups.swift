@@ -345,17 +345,6 @@ struct GroupChatView: View {
                                 .padding(.bottom, 4)
                         }
                         .accessibilityLabel("送信")
-                    } else {
-                        Button {
-                            showPhotos = true
-                        } label: {
-                            Image(systemName: "camera")
-                                .font(.system(size: 19))
-                                .foregroundStyle(RM.onSurfaceVariant)
-                                .padding(.trailing, 14)
-                                .padding(.bottom, 9)
-                        }
-                        .accessibilityLabel("写真")
                     }
                 }
                 .background(RM.surface, in: RoundedRectangle(cornerRadius: 19))
