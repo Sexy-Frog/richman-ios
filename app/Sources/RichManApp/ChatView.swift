@@ -108,10 +108,15 @@ struct ChatView: View {
                 .onPreferenceChange(ChatBottomYKey.self) { y in
                     bottomY = y
                     atBottom = bottomY <= viewportBottom + 28
+                    store.setActivePeerVisible(atBottom)
                 }
                 .onPreferenceChange(ChatViewportBottomKey.self) { y in
                     viewportBottom = y
                     atBottom = bottomY <= viewportBottom + 28
+                    store.setActivePeerVisible(atBottom)
+                }
+                .onChange(of: atBottom) { bottom in
+                    store.setActivePeerVisible(bottom)
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {

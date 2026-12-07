@@ -465,10 +465,26 @@ final class ChatStore: ObservableObject {
     func setActivePeer(_ peerId: String?) {
         let changed = activePeer != peerId
         activePeer = peerId
-        if let peerId { markRead(peerId) }
+        if changed || peerId == nil { activePeerVisible = false }
         // Re-target the long-poll so the open chat receives instantly.
         if changed, relayServiceInstance != nil {
             startPolling()
+        }
+    }
+
+    /// Called by the chat view when the newest row is actually visible.
+    /// Opening a chat no longer marks everything read; only a visible,
+    /// foreground conversation does.
+    func setActivePeerVisible(_ visible: Bool) {
+        guard activePeer != nil else {
+            activePeerVisible = false
+            return
+        }
+        guard visible != activePeerVisible else { return }
+        activePeerVisible = visible
+        if visible, let peer = activePeer,
+           UIApplication.shared.applicationState == .active {
+            markRead(peer)
         }
     }
 
@@ -479,6 +495,7 @@ final class ChatStore: ObservableObject {
 
     /// Chat currently on screen (read receipts / no unread while open).
     private var activePeer: String?
+    private var activePeerVisible = false
     private var activeGroup: String?
     private var sentReceipts: Set<String> = []
     /// Wired by RootView: one-shot position for optional replies.
@@ -2559,6 +2576,8 @@ final class ChatStore: ObservableObject {
         sendReceipt: Bool = true
     ) {
         let isOpen = activePeer == peerId
+            && activePeerVisible
+            && UIApplication.shared.applicationState == .active
         if hiddenIds.contains(peerId) {
             setHidden(peerId, false)
         }
