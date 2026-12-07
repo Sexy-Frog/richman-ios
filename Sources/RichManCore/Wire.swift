@@ -21,6 +21,9 @@ public enum Wire {
     public static let version = 2
     public static let kindSignal = 1
     public static let kindOperator = 2
+    /// Call-control payload sealed with the device call key (X25519), not
+    /// libsignal. Only offer/answer/ICE/end use it.
+    public static let kindCall = 3
     public static let size = 4096
     public static let header = 4
     public static let maxPayload = size - header // 4092

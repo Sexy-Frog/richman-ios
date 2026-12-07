@@ -8,10 +8,12 @@ import LibSignalClient
 public enum KeychainKey {
     public enum KeyError: Error { case keychain(OSStatus) }
 
-    /// Readable after the first unlock since boot so a call that arrives while
-    /// the device is locked can still be decrypted. Never leaves this device.
+    /// The message/session store is readable only while the screen is
+    /// unlocked. Lock-screen calls use the separate AFU call key (`CallSeal`)
+    /// instead of exposing this store to an AFU extraction. Never leaves this
+    /// device.
     private static let accessibility =
-        kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        kSecAttrAccessibleWhenUnlockedThisDeviceOnly
 
     public static func loadOrCreate(
         service: String = "works.kelvins.richman.signal",

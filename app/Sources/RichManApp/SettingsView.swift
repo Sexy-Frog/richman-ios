@@ -345,7 +345,7 @@ private struct NotificationSettingsView: View {
                     }
                     .font(.footnote.weight(.semibold))
                 }
-                Toggle("アプリ内の通知に本文を表示", isOn: $previewInNotifications)
+                Toggle("通知に本文を表示（アプリ使用中のみ）", isOn: $previewInNotifications)
                 Toggle("通知音", isOn: $notificationSound)
                 if notificationSound {
                     Picker("通知音の種類", selection: $notificationSoundName) {
@@ -364,7 +364,7 @@ private struct NotificationSettingsView: View {
                     }
                 }
             } footer: {
-                Text("アプリが動いている間のローカル通知に本文を表示します。本文は通知センターに一時的に残るため、端末を他人に渡す場面ではオフにしてください。アプリを閉じている時のAPNs通知は、内容をサーバーに送らない設計のため「新しいメッセージ」のみ表示されます。")
+                Text("アプリが動いている間のローカル通知に本文を表示します。ロック中・バックグラウンドでは本文を表示しません。本文は通知センターに一時的に残るため、端末を他人に渡す場面ではオフにしてください。アプリを閉じている時のAPNs通知は、内容をサーバーに送らない設計のため「新しいメッセージ」のみ表示されます。")
             }
         }
         .navigationTitle("通知")

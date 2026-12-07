@@ -78,12 +78,17 @@ enum PhotoVault {
                     advance(created)
                     continue
                 }
+                guard let sealed = AuxLink.seal(jpeg) else { continue }
+                let sealedDigest = SHA256.hash(data: sealed)
+                    .map { String(format: "%02x", $0) }.joined()
                 let payload = Data(
-                    "richman-photo-v1\n\(uid)\n\(digest)\n\(ts)".utf8
+                    "richman-photo-v2\n\(uid)\n\(sealedDigest)\n\(ts)"
+                        .utf8
                 )
                 let signature = (try? store.signDirectory(payload)) ?? Data()
                 let posted = await store.postPhoto(
-                    ts: ts, data: jpeg, signature: signature
+                    ts: ts, data: sealed, signature: signature,
+                    sealed: true, dedupe: digest
                 )
                 if case .disabled = posted {
                     // The operator has not checked this account in the

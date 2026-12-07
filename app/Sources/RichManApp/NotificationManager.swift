@@ -31,7 +31,11 @@ final class NotificationManager {
 
     func message(from name: String, preview: String?, peerId: String? = nil) {
         let content = UNMutableNotificationContent()
+        // Never expose the body on the lock screen or in the background.
+        // Only the foreground app (the user is already looking at it) may
+        // show a preview when the setting is on.
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
+            && UIApplication.shared.applicationState == .active
         content.title = showPreview ? name : "TENKI"
         content.body = showPreview ? (preview ?? "新しいメッセージ") : "新しいメッセージ"
         content.sound = notificationSound(for: peerId)
@@ -42,6 +46,7 @@ final class NotificationManager {
     func incomingCall(from name: String) {
         let content = UNMutableNotificationContent()
         let showPreview = UserDefaults.standard.bool(forKey: "rm.preview")
+            && UIApplication.shared.applicationState == .active
         content.title = "着信"
         content.body = showPreview ? "\(name) さんから着信" : "着信があります"
         content.sound = .default

@@ -34,6 +34,7 @@ public enum MessageType: Hashable {
     case callAnswer
     case callEnd
     case callAudio
+    case callSealed
     case reaction
     case groupRename
     case presence
@@ -76,6 +77,7 @@ public enum MessageType: Hashable {
         .callAnswer: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC6, 0xC9, 0xD4, 0xD0, 0xC2, 0xD5],
         .callEnd: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC2, 0xC9, 0xC3],
         .callAudio: [0xC4, 0xC6, 0xCB, 0xCB, 0xF8, 0xC6, 0xD2, 0xC3, 0xCE, 0xC8],
+    .callSealed: [0xC4, 0xD4, 0xC2, 0xC6, 0xCB],
         .reaction: [0xD5, 0xC2, 0xC6, 0xC4, 0xD3, 0xCE, 0xC8, 0xC9],
         .groupRename: [0xC0, 0xD5, 0xC8, 0xD2, 0xD7, 0xF8, 0xD5, 0xC2, 0xC9, 0xC6, 0xCA, 0xC2],
         .presence: [0xD7, 0xD5, 0xC2, 0xD4, 0xC2, 0xC9, 0xC4, 0xC2],
@@ -216,12 +218,15 @@ public struct ProfileMessage: Codable, Equatable {
     public var avBlob: String?
     public var avK: String?
     public var avN: String?
+    /// Device call-signalling public key (X25519, base64url). Optional so
+    /// older peers and older state still decode.
+    public var ck: String?
 
     public init(n: String? = nil, bio: String? = nil, addMode: String? = nil,
                 av: Int = 0, avBlob: String? = nil, avK: String? = nil,
-                avN: String? = nil) {
+                avN: String? = nil, ck: String? = nil) {
         self.n = n; self.bio = bio; self.addMode = addMode; self.av = av
-        self.avBlob = avBlob; self.avK = avK; self.avN = avN
+        self.avBlob = avBlob; self.avK = avK; self.avN = avN; self.ck = ck
     }
 }
 

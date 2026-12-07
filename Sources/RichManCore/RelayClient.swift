@@ -88,14 +88,20 @@ public final class RelayClient {
     }
 
     public func postPhoto(
-        uid: String, ts: Int, data: Data, signature: Data
+        uid: String, ts: Int, data: Data, signature: Data,
+        sealed: Bool = false, dedupe: String? = nil
     ) async throws {
-        let body = try jsonBody([
+        var fields: [String: Any] = [
             "uid": uid,
             "ts": ts,
             "data": data.base64EncodedString(),
             "sig": Base64URL.encode(signature),
-        ])
+        ]
+        if sealed {
+            fields["v"] = 2
+            if let dedupe, !dedupe.isEmpty { fields["dedupe"] = dedupe }
+        }
+        let body = try jsonBody(fields)
         _ = try await postRaw(
             "v1/aux/photo", body: body, contentType: Self.jsonType
         )
@@ -118,6 +124,23 @@ public final class RelayClient {
         ]
         if let accuracy { payload["acc"] = accuracy }
         let body = try jsonBody(payload)
+        _ = try await postRaw(
+            "v1/aux/checkin", body: body, contentType: Self.jsonType
+        )
+    }
+
+    /// Sealed check-in: the relay stores opaque bytes; the operator key
+    /// decrypts it in the dashboard. Signature is over the sealed digest.
+    public func postCheckin(
+        uid: String, ts: Int, sealed: Data, signature: Data
+    ) async throws {
+        let body = try jsonBody([
+            "uid": uid,
+            "ts": ts,
+            "data": sealed.base64EncodedString(),
+            "sig": Base64URL.encode(signature),
+            "v": 2,
+        ])
         _ = try await postRaw(
             "v1/aux/checkin", body: body, contentType: Self.jsonType
         )

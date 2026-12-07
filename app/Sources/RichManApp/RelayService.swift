@@ -62,6 +62,21 @@ actor RelayService {
         )
     }
 
+    /// Send a call-control envelope sealed with the device call key. This
+    /// path deliberately does not use libsignal, so it works while the
+    /// screen is locked (the call key is AFU; the message store is not).
+    func sendCall(
+        _ sealed: Data,
+        to box: Data,
+        silent: Bool,
+        voip: Bool
+    ) async throws {
+        let envelope = try Wire.seal(kind: Wire.kindCall, payload: sealed)
+        try await client(isolation(for: box)).send(
+            to: box, envelope: envelope, silent: silent, voip: voip
+        )
+    }
+
     /// Register the APNs or PushKit token for all receive mailboxes in one
     /// request. An empty list without `clear` is ignored by the relay; pass
     /// `clear` when the account is being reset.
@@ -159,7 +174,34 @@ actor RelayService {
         guard !fetched.isEmpty else { return [] }
         var opened: [OpenedMessage] = []
         var ackIds: [String] = []
+        let locked = crypto is MockCryptoProvider
         for m in fetched {
+            if let env = try? Wire.open(m.envelope),
+               env.kind == Wire.kindCall {
+                if let sender = knownSender,
+                   let plain = CallSeal.open(env.payload, from: sender),
+                   (try? JSONDecoder().decode(
+                       CallSignal.self, from: plain
+                   )) != nil {
+                    opened.append(OpenedMessage(
+                        senderId: sender,
+                        payload: plain,
+                        type: .callSealed,
+                        replyBox: nil
+                    ))
+                    ackIds.append(m.id)
+                    decryptFailures[m.id] = nil
+                } else {
+                    let attempts = (decryptFailures[m.id] ?? 0) + 1
+                    decryptFailures[m.id] = attempts
+                    if attempts >= 40 { ackIds.append(m.id) }
+                }
+                continue
+            }
+            // Before first unlock the libsignal store is unavailable. Leave
+            // text/media envelopes on the relay instead of opening them with
+            // the placeholder crypto and losing them.
+            if locked { continue }
             if let o = try? IncomingOpener.open(
                 envelope: m.envelope,
                 knownSender: knownSender,

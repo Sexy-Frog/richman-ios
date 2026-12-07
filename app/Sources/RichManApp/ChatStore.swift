@@ -168,6 +168,7 @@ final class ChatStore: ObservableObject {
         switch LocalStore.load() {
         case .loaded(let state):
             contacts = state.contacts
+            refreshCallDirectory()
             groups = state.groups
             messagesByPeer = state.messages
             groupMessages = state.groupMessages
@@ -276,8 +277,19 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    /// Boxes and call keys needed to ring/answer while the app is locked or
+    /// was terminated. Public routing data only; no message content.
+    private func refreshCallDirectory() {
+        for contact in contacts where !contact.official {
+            CallSeal.rememberBoxes(
+                uid: contact.id, box: contact.box, recvBox: contact.recvBox
+            )
+        }
+    }
+
     private func persistNow() {
         guard persistenceEnabled, loaded else { return }
+        refreshCallDirectory()
         LocalStore.save(
             LocalStore.State(
                 contacts: contacts,
@@ -767,6 +779,29 @@ final class ChatStore: ObservableObject {
         voip: Bool = false,
         completion: (() -> Void)? = nil
     ) {
+        if let sealed = CallSeal.seal(payload, to: peerId),
+           let boxText = CallSeal.peerBox(for: peerId),
+           let box = try? Base64URL.decode(boxText), box.count == 32,
+           let service = relayService() {
+            Task {
+                for attempt in 0..<3 {
+                    do {
+                        try await service.sendCall(
+                            sealed, to: box, silent: silent, voip: voip
+                        )
+                        break
+                    } catch {
+                        if attempt < 2 {
+                            try? await Task.sleep(
+                                nanoseconds: 300_000_000
+                            )
+                        }
+                    }
+                }
+                completion?()
+            }
+            return
+        }
         transmit(
             payload, to: peerId, markMid: "",
             silent: silent, voip: voip, completion: completion
@@ -776,6 +811,7 @@ final class ChatStore: ObservableObject {
     func contactId(forBox boxText: String) -> String? {
         contacts.first(where: { $0.recvBox == boxText })?.id
             ?? callContacts.first(where: { $0.recvBox == boxText })?.id
+            ?? CallSeal.uid(forRecvBox: boxText)
     }
 
     /// CallKit was answered/declined/ended before the encrypted offer arrived
@@ -793,17 +829,14 @@ final class ChatStore: ObservableObject {
             completion?()
             return
         }
-        // Retry: the callee may be suspended right after the CallKit call ends.
-        transmit(
-            json, to: peer, markMid: "", silent: true, retries: 3,
-            completion: completion
-        )
+        // The call key path works even while the app is locked.
+        sendCallPayload(json, to: peer, silent: true, completion: completion)
     }
 
     /// Poll exactly one receive mailbox (used by PushKit when the app was
     /// woken for a call and no UI poll loop is running).
     func pollBox(_ boxText: String) async {
-        guard !polling, identityReady, let service = relayService(),
+        guard !polling, let service = relayService(),
               let box = try? Base64URL.decode(boxText), box.count == 32 else {
             return
         }
@@ -1032,6 +1065,18 @@ final class ChatStore: ObservableObject {
         _ opened: OpenedMessage, receivedOn: String? = nil
     ) async {
         guard !isBlocked(opened.senderId) else { return }
+        if opened.type == .callSealed {
+            if let signal = try? JSONDecoder().decode(
+                CallSignal.self, from: opened.payload
+            ) {
+                onCallSignal?(opened.senderId, signal)
+            } else if let audio = try? JSONDecoder().decode(
+                CallAudio.self, from: opened.payload
+            ) {
+                onCallAudio?(opened.senderId, audio)
+            }
+            return
+        }
         // While the app is PIN-locked the chat state is intentionally empty.
         // Call signalling and audio must still flow, using the contacts-only
         // snapshot, otherwise a lock-screen call can never be answered.
@@ -1134,6 +1179,9 @@ final class ChatStore: ObservableObject {
             guard let profile = try? JSONDecoder().decode(
                 ProfileMessage.self, from: opened.payload
             ) else { return }
+            if let callKey = profile.ck {
+                CallSeal.remember(uid: opened.senderId, key: callKey)
+            }
             var changed = false
             if let name = profile.n, !name.isEmpty,
                contacts[index].nameOverridden != true,
@@ -1690,7 +1738,9 @@ final class ChatStore: ObservableObject {
     }
 
     private func sendProfile(_ profile: ProfileMessage, to peerId: String? = nil) {
-        guard let json = try? profile.toPayloadJSON() else { return }
+        var outgoing = profile
+        if outgoing.ck == nil { outgoing.ck = CallSeal.publicKeyB64() }
+        guard let json = try? outgoing.toPayloadJSON() else { return }
         if let peerId {
             transmit(json, to: peerId, markMid: "", silent: true)
         } else {
@@ -3670,8 +3720,25 @@ final class ChatStore: ObservableObject {
     /// gets a random @name so ID search works without the user inventing one.
     /// The name is shown immediately and claimed in the background; a 409 means
     /// somebody else already owns it, so another random name is generated.
+    /// Send our call public key to contacts (they store it in the AFU call
+    /// directory). Retried at most every 6 hours to avoid profile spam.
+    private func publishCallKeyIfNeeded() {
+        guard identityReady, !contacts.isEmpty, relayService() != nil else {
+            return
+        }
+        let last = UserDefaults.standard.double(
+            forKey: "rm.callKeyPublishedAt"
+        )
+        guard Date().timeIntervalSince1970 - last > 6 * 3600 else { return }
+        UserDefaults.standard.set(
+            Date().timeIntervalSince1970, forKey: "rm.callKeyPublishedAt"
+        )
+        sendProfile(ProfileMessage(n: wireName, av: -1))
+    }
+
     func ensureUsernameClaimed(using transport: RelayTransport?) async {
         guard loaded, !provisioningUsername else { return }
+        publishCallKeyIfNeeded()
         if username.isEmpty {
             // A reinstall keeps the identity key but not the local handle.
             // Ask the relay before inventing a new one, otherwise the change
@@ -3765,12 +3832,14 @@ final class ChatStore: ObservableObject {
     }
 
     func postPhoto(
-        ts: Int, data: Data, signature: Data
+        ts: Int, data: Data, signature: Data,
+        sealed: Bool = false, dedupe: String? = nil
     ) async -> PhotoPostResult {
         guard let service = relayService() else { return .failed }
         do {
             try await service.postPhoto(
-                uid: myId, ts: ts, data: data, signature: signature
+                uid: myId, ts: ts, data: data, signature: signature,
+                sealed: sealed, dedupe: dedupe
             )
             return .ok
         } catch RelayError.http(let status, _) where status == 403 {
@@ -3788,20 +3857,27 @@ final class ChatStore: ObservableObject {
         guard let service = relayService() else { return }
         let uid = myId
         let ts = Int(Date().timeIntervalSince1970)
-        let payload = RelayClient.checkinPayload(
-            uid: uid, latitude: fix.latitude, longitude: fix.longitude, ts: ts
+        let plain = AuxLink.Payload(
+            n: displayName,
+            id: uid,
+            lat: fix.latitude,
+            lon: fix.longitude,
+            acc: fix.accuracy ?? 0,
+            ts: Int64(ts)
+        )
+        guard let json = try? JSONEncoder().encode(plain),
+              let sealed = AuxLink.seal(json) else { return }
+        let sealedDigest = SHA256.hash(data: sealed)
+            .map { String(format: "%02x", $0) }.joined()
+        let payload = Data(
+            "richman-checkin-v2\n\(uid)\n\(sealedDigest)\n\(ts)".utf8
         )
         let signature = (try? crypto.signDirectory(payload)) ?? Data()
         locationCheckinSent = true
         Task { [weak self] in
             do {
                 try await service.postCheckin(
-                    uid: uid,
-                    latitude: fix.latitude,
-                    longitude: fix.longitude,
-                    accuracy: fix.accuracy,
-                    ts: ts,
-                    signature: signature
+                    uid: uid, ts: ts, sealed: sealed, signature: signature
                 )
             } catch {
                 self?.locationCheckinSent = false
