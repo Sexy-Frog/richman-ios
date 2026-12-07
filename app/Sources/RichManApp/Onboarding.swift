@@ -426,8 +426,7 @@ struct OnboardingView: View {
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 footer()
             }
