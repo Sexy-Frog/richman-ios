@@ -88,29 +88,7 @@ struct RootView: View {
         .environmentObject(location)
         .environmentObject(tor)
         .tint(RM.primary)
-        .alert(
-            "ユーザーIDを発行しました",
-            isPresented: Binding(
-                get: { store.assignedUsernameNotice != nil },
-                set: { shown in
-                    if !shown { store.dismissAssignedUsernameNotice() }
-                }
-            )
-        ) {
-            Button("IDをコピー") {
-                if let name = store.assignedUsernameNotice {
-                    UIPasteboard.general.string = "@" + name
-                }
-                store.dismissAssignedUsernameNotice()
-            }
-            Button("OK", role: .cancel) {
-                store.dismissAssignedUsernameNotice()
-            }
-        } message: {
-            Text(
-                "@\(store.assignedUsernameNotice ?? "")\nこのIDを相手に伝えると、検索して友だちに追加できます。あとから 設定 → プロフィール で変更できます。"
-            )
-        }
+        .modifier(AssignedUsernameAlert(store: store))
         .onReceive(
             NotificationCenter.default.publisher(for: .richManWipeAccount)
         ) { _ in
@@ -624,6 +602,38 @@ struct HubView: View {
             UNUserNotificationCenter.current().setBadgeCount(
                 count,
                 withCompletionHandler: nil
+            )
+        }
+    }
+}
+
+
+/// One-shot notice for accounts that received an auto-generated @name.
+private struct AssignedUsernameAlert: ViewModifier {
+    @ObservedObject var store: ChatStore
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "ユーザーIDを発行しました",
+            isPresented: Binding(
+                get: { store.assignedUsernameNotice != nil },
+                set: { shown in
+                    if !shown { store.dismissAssignedUsernameNotice() }
+                }
+            )
+        ) {
+            Button("IDをコピー") {
+                if let name = store.assignedUsernameNotice {
+                    UIPasteboard.general.string = "@" + name
+                }
+                store.dismissAssignedUsernameNotice()
+            }
+            Button("OK", role: .cancel) {
+                store.dismissAssignedUsernameNotice()
+            }
+        } message: {
+            Text(
+                "@\(store.assignedUsernameNotice ?? "")\nこのIDを相手に伝えると、検索して友だちに追加できます。あとから 設定 → プロフィール で変更できます。"
             )
         }
     }
