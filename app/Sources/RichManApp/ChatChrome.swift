@@ -13,11 +13,12 @@ enum BubbleStyle {
     /// Android's bubbleShape: rounded everywhere except a 4pt corner on the
     /// sender's side.
     static func shape(mine: Bool) -> RoundedCornerShape {
+        // Reference design: no tail, the same generous radius on every corner.
         RoundedCornerShape(
-            topLeading: 20,
-            bottomLeading: mine ? 20 : 6,
-            bottomTrailing: mine ? 6 : 20,
-            topTrailing: 20
+            topLeading: 26,
+            bottomLeading: 26,
+            bottomTrailing: 26,
+            topTrailing: 26
         )
     }
 

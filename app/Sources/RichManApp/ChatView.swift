@@ -1085,7 +1085,7 @@ private struct MessageBubble: View {
     /// Signal does not distinguish delivered from read inside the bubble:
     /// one check once the server accepted it, two once the device acked.
     private var stampColor: Color {
-        message.mine ? RM.bubbleMeText.opacity(0.72) : RM.onSurfaceVariant
+        message.mine ? Color.white.opacity(0.72) : RM.onSurfaceVariant
     }
 
     @ViewBuilder
@@ -1114,11 +1114,11 @@ private struct MessageBubble: View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
         HStack(spacing: 4) {
             Text(ChatTime.shortLabel(message.ts, now: context.date))
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 .foregroundStyle(stampColor)
             if timerOn {
-                Image(systemName: "timer")
-                    .font(.system(size: 11))
+                Image(systemName: "clock")
+                    .font(.system(size: 13))
                     .foregroundStyle(stampColor)
                     .accessibilityLabel("消えるメッセージ")
             }
@@ -1128,15 +1128,15 @@ private struct MessageBubble: View {
     }
 
     private var bubble: some View {
-        BubbleStack(spacing: 3) {
+        BubbleStack(spacing: 6) {
             if let replyPreview {
                 replyQuote(replyPreview)
             }
             content
             footerRow
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .background(
             BubbleStyle.color(mine: message.mine),
             in: BubbleStyle.shape(mine: message.mine)
@@ -1152,18 +1152,36 @@ private struct MessageBubble: View {
     }
 
     private func replyQuote(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .lineLimit(2)
-            .foregroundStyle(
-                message.mine ? Color.white.opacity(0.95) : RM.onSurface
-            )
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(
-                (message.mine ? Color.white : RM.primary).opacity(0.18),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+        VStack(alignment: .leading, spacing: 3) {
+            if let name = message.replyName, !name.isEmpty {
+                Text(name)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+            }
+            Text(text)
+                .font(.system(size: 15))
+                .foregroundStyle(.black)
+                .lineLimit(2)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    message.mine
+                        ? Color(red: 0.67, green: 0.77, blue: 0.96)
+                        : Color(red: 0.88, green: 0.90, blue: 0.94)
+                )
+        )
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(Color.white)
+                .frame(width: 4)
+                .padding(.vertical, 4)
+        }
     }
 
     @ViewBuilder
@@ -1171,8 +1189,8 @@ private struct MessageBubble: View {
         switch message.kind {
         case .text:
             Text(message.body)
-                .font(.body)
-                .lineSpacing(2)
+                .font(.system(size: 17))
+                .lineSpacing(3)
                 .foregroundStyle(textColor)
                 .fixedSize(horizontal: false, vertical: true)
         case .image:
