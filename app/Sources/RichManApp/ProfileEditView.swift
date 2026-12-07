@@ -40,7 +40,7 @@ struct ProfileEditView: View {
                     )
                     handleCard
                     caption(
-                        "ユーザーID、QRコード、リンクはプロフィールには表示されません。ユーザーIDは信頼できる人とのみ共有してください。"
+                        "ユーザーIDとQRコードはプロフィールには表示されません。ユーザーIDは信頼できる人とのみ共有してください。"
                     )
                     if let error {
                         Text(error)
@@ -190,7 +190,7 @@ struct ProfileEditView: View {
             Button {
                 showQR = true
             } label: {
-                row("QR コードもしくはリンク", "qrcode", detail: nil, chevron: true)
+                row("QR コード", "qrcode", detail: nil, chevron: true)
             }
             .buttonStyle(.plain)
         }
