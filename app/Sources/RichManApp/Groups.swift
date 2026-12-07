@@ -10,11 +10,7 @@ struct GroupRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.3.fill")
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(Brand.signalBlue, in: Circle())
+            GroupAvatar(group: group, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(group.name).font(.body.weight(.semibold))
@@ -194,6 +190,14 @@ struct GroupChatView: View {
             TTLSheet(seconds: $ttlSeconds)
         }
         .onAppear {
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "rm.groupInfo") {
+                Task {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    showInfo = true
+                }
+            }
+            #endif
             draft = store.draft(for: "g:" + group.id)
             store.setActiveGroup(group.id)
             ttlSeconds = store.ttl(for: group.id)
@@ -256,11 +260,7 @@ struct GroupChatView: View {
                 showInfo = true
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "person.3.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Brand.signalBlue, in: Circle())
+                    GroupAvatar(group: group, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(group.name)
                             .font(.subheadline.weight(.semibold))
@@ -727,100 +727,135 @@ private struct GroupBubble: View {
 
 // MARK: - Info
 
+struct GroupAvatar: View {
+    let group: ChatGroup
+    var size: CGFloat = 40
+
+    private var image: UIImage? {
+        guard let encoded = group.avatarB64,
+              let data = Data(base64Encoded: encoded) else { return nil }
+        return UIImage(data: data)
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "person.3.fill")
+                    .font(.system(size: size * 0.36))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Brand.signalBlue)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+}
+
 struct GroupInfoView: View {
     let groupId: String
     @EnvironmentObject private var store: ChatStore
     @Environment(\.dismiss) private var dismiss
+
     @State private var confirmDelete = false
     @State private var confirmLeave = false
     @State private var confirmLocalDelete = false
     @State private var showAdd = false
-    @State private var showRename = false
-    @State private var newName = ""
+    @State private var showEdit = false
+    @State private var editName = ""
+    @State private var editDesc = ""
+    @State private var showPhotoPicker = false
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showMedia = false
+    @State private var showTTL = false
+    @State private var ttlSeconds = 0
 
     private var group: ChatGroup? { store.group(groupId) }
+    private var isOwner: Bool { group?.ownerId == store.myId }
 
-    private var muteBinding: Binding<Bool> {
-        Binding(
-            get: { store.isMuted(groupId) },
-            set: { store.setMuted(groupId, $0) }
-        )
+    private var groupMedia: [ChatMessage] {
+        store.messages(forGroup: groupId)
+            .filter { $0.kind == .image || $0.kind == .file }
+            .reversed()
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                if let group {
-                    Section("メンバー") {
-                        HStack(spacing: 12) {
-                            Avatar(name: "自")
-                            Text(group.ownerId == store.myId ? "自分（作成者）" : "自分")
-                        }
-                        ForEach(group.memberIds, id: \.self) { id in
-                            HStack(spacing: 12) {
-                                Avatar(name: name(for: id))
-                                Text(name(for: id))
-                            }
-                            .swipeActions(edge: .trailing) {
-                                if group.ownerId == store.myId {
-                                    Button(role: .destructive) {
-                                        store.removeMember(id, from: group.id)
-                                    } label: {
-                                        Label("削除", systemImage: "person.badge.minus")
-                                    }
-                                }
-                            }
-                        }
-                        if group.ownerId == store.myId {
-                            Button { showAdd = true } label: {
-                                Label("メンバーを追加", systemImage: "person.badge.plus")
-                            }
-                        }
+            ScrollView {
+                VStack(spacing: 18) {
+                    if let group {
+                        header(group)
+                        pills
+                        membersCard(group)
+                        mediaCard
+                        settingsCard(group)
+                        dangerCard(group)
+                    } else {
+                        Text("グループが見つかりません")
+                            .foregroundStyle(RM.onSurfaceVariant)
+                            .padding(.top, 40)
                     }
-                    if group.ownerId == store.myId {
-                        Section("グループ") {
-                            Button {
-                                newName = group.name
-                                showRename = true
-                            } label: {
-                                Label("グループ名を変更", systemImage: "pencil")
-                            }
-                        }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 32)
+            }
+            .background(RM.background)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top) {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(RM.onSurface)
+                            .frame(width: 36, height: 36)
+                            .background(RM.surfaceVariant, in: Circle())
                     }
-                    Section("通知") {
-                        Toggle(isOn: muteBinding) {
-                            Label("ミュート", systemImage: "bell.slash")
-                        }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("閉じる")
+                    Spacer()
+                    Text("グループ情報")
+                        .font(.headline)
+                    Spacer()
+                    Color.clear.frame(width: 36, height: 36)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(RM.background)
+            }
+            .photosPicker(
+                isPresented: $showPhotoPicker,
+                selection: $pickerItem,
+                matching: .images
+            )
+            .onChange(of: pickerItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        store.setGroupMeta(groupId, avatar: image)
                     }
-                    Section {
-                        if group.ownerId == store.myId {
-                            Button("グループを削除（全員）", role: .destructive) {
-                                confirmDelete = true
-                            }
-                        } else {
-                            Button("グループを退出", role: .destructive) {
-                                confirmLeave = true
-                            }
-                        }
-                        Button("トークを削除（この端末のみ）", role: .destructive) {
-                            confirmLocalDelete = true
-                        }
-                    }
-                } else {
-                    Text("グループが見つかりません")
+                    pickerItem = nil
                 }
             }
-            .navigationTitle(group?.name ?? "グループ")
-        .alert("グループ名を変更", isPresented: $showRename) {
-            TextField("グループ名", text: $newName)
-            Button("保存") { store.renameGroup(groupId, to: newName) }
-            Button("キャンセル", role: .cancel) {}
-        }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("閉じる") { dismiss() }
-                }
+            .sheet(isPresented: $showAdd) {
+                AddMembersView(groupId: groupId).environmentObject(store)
+            }
+            .sheet(isPresented: $showMedia) {
+                AllMediaSheet(messages: groupMedia)
+            }
+            .sheet(isPresented: $showTTL, onDismiss: {
+                store.setGroupTTL(ttlSeconds, for: groupId)
+            }) {
+                TTLSheet(seconds: $ttlSeconds)
+            }
+            .sheet(isPresented: $showEdit) {
+                editor
             }
             .confirmationDialog(
                 "グループを削除しますか？",
@@ -861,10 +896,391 @@ struct GroupInfoView: View {
             } message: {
                 Text("この端末からグループと履歴を消します。他のメンバーには通知されません。")
             }
-            .sheet(isPresented: $showAdd) {
-                AddMembersView(groupId: groupId).environmentObject(store)
+        }
+    }
+
+    // MARK: pieces
+
+    private func header(_ group: ChatGroup) -> some View {
+        VStack(spacing: 12) {
+            GroupAvatar(group: group, size: 112)
+                .padding(.top, 8)
+            Text(group.name)
+                .font(.title2.weight(.bold))
+                .foregroundStyle(RM.onSurface)
+                .multilineTextAlignment(.center)
+            Text("\(group.memberIds.count + 1)人のグループ")
+                .font(.footnote)
+                .foregroundStyle(RM.onSurfaceVariant)
+            if let desc = group.desc, !desc.isEmpty {
+                Text(desc)
+                    .font(.subheadline)
+                    .foregroundStyle(RM.onSurface)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
             }
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var pills: some View {
+        HStack(spacing: 28) {
+            Button {
+                store.mute(groupId, for: store.isMuted(groupId) ? 0 : nil)
+            } label: {
+                VStack(spacing: 6) {
+                    Image(
+                        systemName: store.isMuted(groupId)
+                            ? "bell.slash.fill" : "bell.slash"
+                    )
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(RM.onSurface)
+                    .frame(width: 64, height: 52)
+                    .background(RM.surfaceVariant, in: Capsule())
+                    Text(store.isMuted(groupId) ? "ミュート中" : "ミュート")
+                        .font(.caption)
+                        .foregroundStyle(RM.onSurfaceVariant)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showMedia = true
+            } label: {
+                VStack(spacing: 6) {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(RM.onSurface)
+                        .frame(width: 64, height: 52)
+                        .background(RM.surfaceVariant, in: Capsule())
+                    Text("メディア")
+                        .font(.caption)
+                        .foregroundStyle(RM.onSurfaceVariant)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func membersCard(_ group: ChatGroup) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("メンバー \(group.memberIds.count + 1)人")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .padding(.leading, 4)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Avatar(name: "自", size: 40)
+                    Text(group.ownerId == store.myId ? "自分（管理者）" : "自分")
+                        .font(.body)
+                        .foregroundStyle(RM.onSurface)
+                    Spacer()
+                    if group.ownerId == store.myId {
+                        Text("管理者")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(RM.primary)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+
+                ForEach(group.memberIds, id: \.self) { id in
+                    Divider().padding(.leading, 68)
+                    HStack(spacing: 12) {
+                        Avatar(name: name(for: id), size: 40)
+                        Text(name(for: id))
+                            .font(.body)
+                            .foregroundStyle(RM.onSurface)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                    .swipeActions(edge: .trailing) {
+                        if isOwner {
+                            Button(role: .destructive) {
+                                store.removeMember(id, from: group.id)
+                            } label: {
+                                Label("削除", systemImage: "person.badge.minus")
+                            }
+                        }
+                    }
+                }
+
+                if isOwner {
+                    Divider().padding(.leading, 68)
+                    Button {
+                        showAdd = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.badge.plus")
+                                .font(.system(size: 16))
+                                .foregroundStyle(RM.primary)
+                                .frame(width: 40, height: 40)
+                                .background(RM.surfaceVariant, in: Circle())
+                            Text("メンバーを追加")
+                                .font(.body)
+                                .foregroundStyle(RM.onSurface)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(
+                RM.surface,
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+        }
+    }
+
+    private var mediaCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("すべてのメディア")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .padding(.leading, 4)
+            if groupMedia.isEmpty {
+                Text("まだ写真やファイルはありません")
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(
+                        RM.surface,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(groupMedia.prefix(12))) { message in
+                            if message.kind == .image, let name = message.mediaName {
+                                MediaImageView(
+                                    name: name, maxWidth: 84, maxHeight: 84
+                                )
+                            } else {
+                                VStack(spacing: 6) {
+                                    Image(systemName: "doc.fill")
+                                        .font(.title3)
+                                    Text(message.body)
+                                        .font(.system(size: 9))
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .foregroundStyle(RM.onSurfaceVariant)
+                                .frame(width: 84, height: 84)
+                                .background(
+                                    RM.surfaceVariant,
+                                    in: RoundedRectangle(
+                                        cornerRadius: 12, style: .continuous
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    .padding(8)
+                }
+                .background(
+                    RM.surface,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                Button {
+                    showMedia = true
+                } label: {
+                    Text("すべて表示")
+                        .font(.body)
+                        .foregroundStyle(RM.onSurface)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.plain)
+                .background(
+                    RM.surface,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+            }
+        }
+    }
+
+    private func settingsCard(_ group: ChatGroup) -> some View {
+        VStack(spacing: 0) {
+            Button {
+                ttlSeconds = store.ttl(for: group.id)
+                showTTL = true
+            } label: {
+                row(
+                    "消えるメッセージ",
+                    "timer",
+                    detail: groupTTLLabel(store.ttl(for: group.id)),
+                    chevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+            Menu {
+                Button("1時間") { store.mute(group.id, for: 3600) }
+                Button("8時間") { store.mute(group.id, for: 8 * 3600) }
+                Button("1日") { store.mute(group.id, for: 86_400) }
+                Button("1週間") { store.mute(group.id, for: 7 * 86_400) }
+                Button("常に") { store.mute(group.id, for: nil) }
+                if store.isMuted(group.id) {
+                    Divider()
+                    Button("ミュートを解除") { store.mute(group.id, for: 0) }
+                }
+            } label: {
+                row(
+                    "音と通知",
+                    "speaker.wave.2",
+                    detail: store.isMuted(group.id) ? "ミュート中" : nil,
+                    chevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            if isOwner {
+                Divider().padding(.leading, 54)
+                Button {
+                    editName = group.name
+                    editDesc = group.desc ?? ""
+                    showEdit = true
+                } label: {
+                    row("グループ名と説明", "pencil", chevron: true)
+                }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 54)
+                Button {
+                    showPhotoPicker = true
+                } label: {
+                    row("グループ写真", "photo", chevron: true)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func dangerCard(_ group: ChatGroup) -> some View {
+        VStack(spacing: 0) {
+            if isOwner {
+                Button {
+                    confirmDelete = true
+                } label: {
+                    row(
+                        "グループを削除（全員）",
+                        "trash",
+                        tint: RM.error,
+                        iconColor: RM.error,
+                        chevron: false
+                    )
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    confirmLeave = true
+                } label: {
+                    row(
+                        "グループを退出",
+                        "rectangle.portrait.and.arrow.right",
+                        tint: RM.error,
+                        iconColor: RM.error,
+                        chevron: false
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            Divider().padding(.leading, 54)
+            Button {
+                confirmLocalDelete = true
+            } label: {
+                row(
+                    "トークを削除（この端末のみ）",
+                    "trash.slash",
+                    tint: RM.error,
+                    iconColor: RM.error,
+                    chevron: false
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var editor: some View {
+        NavigationStack {
+            Form {
+                Section("グループ名") {
+                    TextField("グループ名", text: $editName)
+                }
+                Section("説明") {
+                    TextEditor(text: $editDesc)
+                        .frame(minHeight: 100)
+                        .onChange(of: editDesc) { _, text in
+                            if text.count > 200 {
+                                editDesc = String(text.prefix(200))
+                            }
+                        }
+                }
+            }
+            .navigationTitle("グループを編集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { showEdit = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        store.setGroupMeta(
+                            groupId,
+                            name: editName,
+                            desc: editDesc
+                        )
+                        showEdit = false
+                    }
+                    .disabled(
+                        editName.trimmingCharacters(in: .whitespaces).isEmpty
+                    )
+                }
+            }
+        }
+    }
+
+    private func groupTTLLabel(_ seconds: Int) -> String {
+        seconds <= 0 ? "オフ" : TTLFormat.label(seconds)
+    }
+
+    private func row(
+        _ title: String,
+        _ icon: String,
+        detail: String? = nil,
+        tint: Color = RM.onSurface,
+        iconColor: Color? = nil,
+        chevron: Bool
+    ) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundStyle(iconColor ?? RM.onSurfaceVariant)
+                .frame(width: 24)
+            Text(title)
+                .font(.body)
+                .foregroundStyle(tint)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+            }
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
     }
 
     private func name(for id: String) -> String {

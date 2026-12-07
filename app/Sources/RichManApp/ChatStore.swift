@@ -1374,6 +1374,12 @@ final class ChatStore: ObservableObject {
             let name = rename.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, name.count <= 64 else { return }
             groups[index].name = name
+            if let desc = rename.desc {
+                groups[index].desc = String(desc.prefix(200))
+            }
+            if let av = rename.av {
+                groups[index].avatarB64 = av.isEmpty ? nil : av
+            }
             scheduleSave()
 
         case .groupAdd?, .groupRemove?, .groupLeave?:
@@ -2023,9 +2029,79 @@ final class ChatStore: ObservableObject {
               groups[index].ownerId == myId else { return }
         groups[index].name = name
         scheduleSave()
-        let payload = GroupRenameMessage(gid: gid, name: name)
+        broadcastGroupMeta(gid)
+    }
+
+    /// Owner-only: update the name, description and avatar, then tell every
+    /// member. Clients that predate the extra fields ignore them.
+    func setGroupMeta(
+        _ gid: String,
+        name: String? = nil,
+        desc: String? = nil,
+        avatar: UIImage? = nil,
+        removeAvatar: Bool = false
+    ) {
+        guard let index = groups.firstIndex(where: { $0.id == gid }),
+              groups[index].ownerId == myId else { return }
+        if let name {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed.count <= 64 {
+                groups[index].name = trimmed
+            }
+        }
+        if let desc {
+            groups[index].desc = String(
+                desc.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)
+            )
+        }
+        if removeAvatar {
+            groups[index].avatarB64 = nil
+        } else if let avatar, let encoded = Self.groupAvatarBase64(avatar) {
+            groups[index].avatarB64 = encoded
+        }
+        scheduleSave()
+        broadcastGroupMeta(gid)
+    }
+
+    /// 96 pt JPEG (about 6-9 KB) stays inside one encrypted envelope.
+    private static func groupAvatarBase64(_ image: UIImage) -> String? {
+        let side: CGFloat = 96
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        let square = UIGraphicsImageRenderer(
+            size: CGSize(width: side, height: side), format: format
+        ).image { _ in
+            let scale = max(side / image.size.width, side / image.size.height)
+            let size = CGSize(
+                width: image.size.width * scale,
+                height: image.size.height * scale
+            )
+            image.draw(
+                in: CGRect(
+                    x: (side - size.width) / 2,
+                    y: (side - size.height) / 2,
+                    width: size.width,
+                    height: size.height
+                )
+            )
+        }
+        guard let data = square.jpegData(compressionQuality: 0.6),
+              data.count <= 12_000 else { return nil }
+        return data.base64EncodedString()
+    }
+
+    private func broadcastGroupMeta(_ gid: String) {
+        guard let index = groups.firstIndex(where: { $0.id == gid }) else { return }
+        let group = groups[index]
+        let payload = GroupRenameMessage(
+            gid: gid,
+            name: group.name,
+            desc: group.desc,
+            av: group.avatarB64
+        )
         guard let json = try? payload.toPayloadJSON() else { return }
-        for member in groups[index].memberIds {
+        for member in group.memberIds {
             transmit(json, to: member, markMid: "", silent: true)
         }
     }
@@ -3739,9 +3815,13 @@ struct ChatGroup: Identifiable, Hashable, Codable {
     var ownerId: String? = nil
     var unread: Int = 0
     var pinned: Bool? = nil
+    /// Group description shown on the info screen.
+    var desc: String? = nil
+    /// Base64 JPEG group avatar (owner-chosen).
+    var avatarB64: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, name, memberIds, ownerId, unread, pinned
+        case id, name, memberIds, ownerId, unread, pinned, desc, avatarB64
     }
 
     init(id: String, name: String, memberIds: [String],

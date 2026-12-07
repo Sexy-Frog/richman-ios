@@ -143,6 +143,7 @@ jobs:
           shoot profile -rm.chat demo-alice -rm.profile 1
           shoot friendsearch -rm.tab 1 -rm.friendsQuery demo-a
           shoot profileedit -rm.tab 2 -rm.privacyTutorialSeen 1 -rm.profileEdit 1
+          shoot groupinfo -rm.group demo-group -rm.groupInfo 1
           shoot official -rm.chat official
           shoot group -rm.group demo-group
           shoot call -rm.call active -rm.chat demo-alice

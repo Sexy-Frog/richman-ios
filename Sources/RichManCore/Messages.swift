@@ -411,11 +411,17 @@ public struct GroupRenameMessage: Codable, Equatable {
     public var t = MessageType.groupRename.rawValue
     public var gid: String
     public var name: String
+    /// Optional group description (ignored by clients that predate it).
+    public var desc: String?
+    /// Optional base64 JPEG group avatar (small, <= 12 KB).
+    public var av: String?
     public var ts: Int64
 
-    public init(gid: String, name: String,
+    public init(gid: String, name: String, desc: String? = nil,
+                av: String? = nil,
                 ts: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
-        self.gid = gid; self.name = name; self.ts = ts
+        self.gid = gid; self.name = name; self.desc = desc
+        self.av = av; self.ts = ts
     }
 }
 
