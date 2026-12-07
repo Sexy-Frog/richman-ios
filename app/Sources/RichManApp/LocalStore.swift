@@ -31,6 +31,8 @@ enum LocalStore {
         var username: String?
         /// Free-form profile text shared with contacts.
         var bio: String?
+        /// Last successful username registration (avoids re-claiming every sync).
+        var usernameClaimedAt: Date?
     }
 
     static var fileURL: URL {

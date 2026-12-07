@@ -528,9 +528,9 @@ struct ChatView: View {
                 dismiss()
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(RM.primary)
-                    .frame(width: 30, height: 34)
+                    .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -591,9 +591,9 @@ struct ChatView: View {
                     calls.startCall(peerId: contact.id, name: contactDisplayName)
                 } label: {
                     Image(systemName: "phone.fill")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(RM.primary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 46, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -614,9 +614,9 @@ struct ChatView: View {
                 }
             } label: {
                 Image(systemName: "ladybug")
-                    .font(.system(size: 16))
+                    .font(.system(size: 18))
                     .foregroundStyle(RM.primary)
-                    .frame(width: 32, height: 34)
+                    .frame(width: 40, height: 44)
             }
             .accessibilityLabel("開発者メニュー")
             #endif
@@ -687,9 +687,9 @@ struct ChatView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(RM.primary)
-                .frame(width: 32, height: 34)
+                .frame(width: 46, height: 44)
                 .contentShape(Rectangle())
         }
     }

@@ -36,6 +36,10 @@ final class ChatStore: ObservableObject {
     /// Set once when an @name is generated for an account that had none, so the
     /// UI can tell the user their new ID.
     @Published private(set) var assignedUsernameNotice: String?
+    /// When the handle was last confirmed by the relay.
+    private var usernameClaimedAt: Date?
+    /// One popup per launch even if a collision forces a rename.
+    private var usernameNoticeShown = false
     @Published var contacts: [Contact] = []
     @Published var groups: [ChatGroup] = []
     @Published private(set) var messagesByPeer: [String: [ChatMessage]] = [:]
@@ -171,6 +175,7 @@ final class ChatStore: ObservableObject {
             drafts = state.drafts ?? [:]
             username = state.username ?? ""
             bio = state.bio ?? ""
+            usernameClaimedAt = state.usernameClaimedAt
             blockedIds = Set(state.blocked)
             loaded = true
         case .empty:
@@ -214,6 +219,7 @@ final class ChatStore: ObservableObject {
         outbox.removeAll()
         username = ""
         bio = ""
+        usernameClaimedAt = nil
         blockedIds.removeAll()
     }
 
@@ -282,7 +288,8 @@ final class ChatStore: ObservableObject {
                 outbox: outbox,
                 drafts: drafts,
                 username: username.isEmpty ? nil : username,
-                bio: bio.isEmpty ? nil : bio
+                bio: bio.isEmpty ? nil : bio,
+                usernameClaimedAt: usernameClaimedAt
             )
         )
     }
@@ -3624,9 +3631,11 @@ final class ChatStore: ObservableObject {
         if username.isEmpty {
             username = Self.randomUsername()
             scheduleSave()
-            if assignedUsernameNotice == nil {
-                assignedUsernameNotice = username
-            }
+            announceAssignedUsername()
+        } else if let at = usernameClaimedAt,
+                  Date().timeIntervalSince(at) < 6 * 3600 {
+            // Already registered recently; no need to hit the relay.
+            return
         }
         guard let transport else { return }
         provisioningUsername = true
@@ -3644,11 +3653,16 @@ final class ChatStore: ObservableObject {
                 try await RelayClient(transport: transport).claimUsername(
                     name: name, uid: myId, signature: signature
                 )
+                usernameClaimedAt = Date()
+                scheduleSave()
                 return
             } catch RelayError.http(let status, _) where status == 409 {
+                // Only a genuinely unclaimed name can collide; roll to a new
+                // one. The relay accepts re-claims from the same uid, so this
+                // must not fire on ordinary syncs.
                 username = Self.randomUsername()
                 scheduleSave()
-                assignedUsernameNotice = username
+                announceAssignedUsername()
             } catch {
                 return
             }
@@ -3659,6 +3673,12 @@ final class ChatStore: ObservableObject {
     /// to trip over, and effectively collision-free.
     func dismissAssignedUsernameNotice() {
         assignedUsernameNotice = nil
+    }
+
+    private func announceAssignedUsername() {
+        guard !usernameNoticeShown else { return }
+        usernameNoticeShown = true
+        assignedUsernameNotice = username
     }
 
     /// Auto-issued handles start with "user" so they are recognisable, then 12

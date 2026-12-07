@@ -248,9 +248,9 @@ struct GroupChatView: View {
                 dismiss()
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(RM.primary)
-                    .frame(width: 30, height: 34)
+                    .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -285,9 +285,9 @@ struct GroupChatView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(RM.primary)
-                    .frame(width: 32, height: 34)
+                    .frame(width: 46, height: 44)
                     .contentShape(Rectangle())
             }
         }

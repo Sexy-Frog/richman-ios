@@ -23,7 +23,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.2.28"
+    MARKETING_VERSION: "1.2.30"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""          # filled by CI secret for signed .ipa builds
     CODE_SIGN_STYLE: Automatic
@@ -63,7 +63,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: TENKI
-        CFBundleShortVersionString: "1.2.28"
+        CFBundleShortVersionString: "1.2.30"
         # Export compliance: the app uses standard published encryption
         # (libsignal/Signal protocol, TLS, Tor) for its own messaging, which
         # qualifies for the mass-market exemption. Declaring "non-exempt"
