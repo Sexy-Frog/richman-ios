@@ -462,7 +462,6 @@ struct ChatView: View {
         .padding(.vertical, 4)
     }
 
-    @ViewBuilder
     /// The bottom sentinel sits after the last bubble (and typing row), so
     /// scrolling to it always reveals the true bottom, even when a bubble is
     /// taller than the viewport or the keyboard is appearing.
@@ -548,6 +547,7 @@ struct ChatView: View {
         }
     }
 
+    @ViewBuilder
     private func chatRow(_ message: ChatMessage, index: Int) -> some View {
         if index == 0 ||
             !Calendar.current.isDate(

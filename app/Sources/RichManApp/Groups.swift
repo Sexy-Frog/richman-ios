@@ -442,7 +442,6 @@ struct GroupChatView: View {
         .background(RM.background)
     }
 
-    @ViewBuilder
     private func scrollToLatest(
         _ proxy: ScrollViewProxy, animated: Bool = true
     ) {
@@ -472,6 +471,7 @@ struct GroupChatView: View {
         }
     }
 
+    @ViewBuilder
     private func chatRow(_ message: ChatMessage, index: Int) -> some View {
         if index == 0 ||
             !Calendar.current.isDate(
