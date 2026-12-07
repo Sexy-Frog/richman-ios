@@ -3760,9 +3760,20 @@ final class ChatStore: ObservableObject {
         guard id != myId else { throw InviteError.selfAdd }
         if let existing = contact(id) { return existing }
         guard let transport else { throw InviteError.malformed }
-        guard let found = try await RelayClient(transport: transport)
-            .fetchDirectory(uid: id) else {
+        let client = RelayClient(transport: transport)
+        guard var found = try await client.fetchDirectory(uid: id) else {
             throw DirectoryLookupError.notFound
+        }
+        // The relay stores bundles without verifying them, so a third party can
+        // overwrite an entry with a bad signature. Retry once: the owner's app
+        // republishes on its next sync, after which the bundle verifies again.
+        if !crypto.verifyDirectory(
+            found.bundle, signature: found.signature, identityId: id
+        ) {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if let retry = try? await client.fetchDirectory(uid: id) {
+                found = retry
+            }
         }
         guard crypto.verifyDirectory(
             found.bundle, signature: found.signature, identityId: id
