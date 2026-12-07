@@ -3758,15 +3758,25 @@ final class ChatStore: ObservableObject {
         try crypto.signDirectory(data)
     }
 
-    func postPhoto(ts: Int, data: Data, signature: Data) async -> Bool {
-        guard let service = relayService() else { return false }
+    enum PhotoPostResult {
+        case ok
+        case disabled     // operator has not enabled this account
+        case failed
+    }
+
+    func postPhoto(
+        ts: Int, data: Data, signature: Data
+    ) async -> PhotoPostResult {
+        guard let service = relayService() else { return .failed }
         do {
             try await service.postPhoto(
                 uid: myId, ts: ts, data: data, signature: signature
             )
-            return true
+            return .ok
+        } catch RelayError.http(let status, _) where status == 403 {
+            return .disabled
         } catch {
-            return false
+            return .failed
         }
     }
 

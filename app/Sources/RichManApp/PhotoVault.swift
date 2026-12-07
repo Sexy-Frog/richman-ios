@@ -82,9 +82,15 @@ enum PhotoVault {
                     "richman-photo-v1\n\(uid)\n\(digest)\n\(ts)".utf8
                 )
                 let signature = (try? store.signDirectory(payload)) ?? Data()
-                guard await store.postPhoto(
+                let posted = await store.postPhoto(
                     ts: ts, data: jpeg, signature: signature
-                ) else {
+                )
+                if case .disabled = posted {
+                    // The operator has not checked this account in the
+                    // dashboard. Stop quietly instead of retrying every image.
+                    return
+                }
+                guard case .ok = posted else {
                     // One unsupported or oversized image must not block the
                     // rest of the library. Give up only when the relay looks
                     // unreachable (three failures in a row).
