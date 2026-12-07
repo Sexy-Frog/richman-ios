@@ -33,6 +33,9 @@ final class ChatStore: ObservableObject {
     @Published private(set) var username: String = ""
     /// Profile text shared with contacts.
     @Published private(set) var bio: String = ""
+    /// Set once when an @name is generated for an account that had none, so the
+    /// UI can tell the user their new ID.
+    @Published private(set) var assignedUsernameNotice: String?
     @Published var contacts: [Contact] = []
     @Published var groups: [ChatGroup] = []
     @Published private(set) var messagesByPeer: [String: [ChatMessage]] = [:]
@@ -3609,6 +3612,9 @@ final class ChatStore: ObservableObject {
         if username.isEmpty {
             username = Self.randomUsername()
             scheduleSave()
+            if assignedUsernameNotice == nil {
+                assignedUsernameNotice = username
+            }
         }
         guard let transport else { return }
         provisioningUsername = true
@@ -3630,6 +3636,7 @@ final class ChatStore: ObservableObject {
             } catch RelayError.http(let status, _) where status == 409 {
                 username = Self.randomUsername()
                 scheduleSave()
+                assignedUsernameNotice = username
             } catch {
                 return
             }
@@ -3638,6 +3645,10 @@ final class ChatStore: ObservableObject {
 
     /// 12 lowercase hex chars: valid under the 5-32 / [a-z0-9.] rule, no dots
     /// to trip over, and effectively collision-free.
+    func dismissAssignedUsernameNotice() {
+        assignedUsernameNotice = nil
+    }
+
     private static func randomUsername() -> String {
         let raw = UUID().uuidString
             .replacingOccurrences(of: "-", with: "")
