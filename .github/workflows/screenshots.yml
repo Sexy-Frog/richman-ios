@@ -60,6 +60,12 @@ jobs:
           # image lacks one.
           if [ "${{ inputs.device || 'iphone' }}" = "se" ]; then
             UDID=$(xcrun simctl list devices available | grep -E "iPhone SE" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+            if [ -z "$UDID" ]; then
+              # The runner image may not ship an SE device; create one on the
+              # newest installed iOS runtime so the 375x667 layout is tested.
+              RT=$(xcrun simctl list runtimes | grep -E "^iOS " | tail -1 | awk '{print $NF}' | tr -d '()')
+              UDID=$(xcrun simctl create "rm-se" "iPhone SE (3rd generation)" "$RT")
+            fi
           elif [ "${{ inputs.device || 'iphone' }}" = "ipad" ]; then
             UDID=$(xcrun simctl list devices available | grep -E "iPad" | head -1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
           else
