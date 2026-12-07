@@ -762,6 +762,11 @@ struct GroupAvatar: View {
     }
 }
 
+enum GroupInfoSheet: String, Identifiable {
+    case add, media, notify, ttl, edit
+    var id: String { rawValue }
+}
+
 struct GroupInfoView: View {
     let groupId: String
     @EnvironmentObject private var store: ChatStore
@@ -770,16 +775,12 @@ struct GroupInfoView: View {
     @State private var confirmDelete = false
     @State private var confirmLeave = false
     @State private var confirmLocalDelete = false
-    @State private var showAdd = false
-    @State private var showEdit = false
+    @State private var activeSheet: GroupInfoSheet?
     @State private var editName = ""
     @State private var editDesc = ""
     @State private var showPhotoPicker = false
     @State private var pickerItem: PhotosPickerItem?
-    @State private var showMedia = false
-    @State private var showTTL = false
     @State private var ttlSeconds = 0
-    @State private var showNotifyPrefs = false
 
     private var group: ChatGroup? { store.group(groupId) }
     private var isOwner: Bool { group?.ownerId == store.myId }
@@ -804,32 +805,25 @@ struct GroupInfoView: View {
                 matching: .images
             )
             .onChange(of: pickerItem) { item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let image = UIImage(data: data) {
-                        store.setGroupMeta(groupId, avatar: image)
-                    }
-                    pickerItem = nil
+                handlePickedAvatar(item)
+            }
+            .sheet(item: $activeSheet) { route in
+                switch route {
+                case .add:
+                    AddMembersView(groupId: groupId).environmentObject(store)
+                case .media:
+                    AllMediaSheet(messages: groupMedia)
+                case .notify:
+                    NotificationPrefsView(chatId: groupId, isGroup: true)
+                        .environmentObject(store)
+                case .ttl:
+                    TTLSheet(seconds: $ttlSeconds)
+                        .onDisappear {
+                            store.setGroupTTL(ttlSeconds, for: groupId)
+                        }
+                case .edit:
+                    editor
                 }
-            }
-            .sheet(isPresented: $showAdd) {
-                AddMembersView(groupId: groupId).environmentObject(store)
-            }
-            .sheet(isPresented: $showMedia) {
-                AllMediaSheet(messages: groupMedia)
-            }
-            .sheet(isPresented: $showNotifyPrefs) {
-                NotificationPrefsView(chatId: group.id, isGroup: true)
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showTTL, onDismiss: {
-                store.setGroupTTL(ttlSeconds, for: groupId)
-            }) {
-                TTLSheet(seconds: $ttlSeconds)
-            }
-            .sheet(isPresented: $showEdit) {
-                editor
             }
             .confirmationDialog(
                 "グループを削除しますか？",
@@ -893,6 +887,17 @@ struct GroupInfoView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 32)
+    }
+
+    private func handlePickedAvatar(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = UIImage(data: data) {
+                store.setGroupMeta(groupId, avatar: image)
+            }
+            pickerItem = nil
+        }
     }
 
     private var groupInfoTopBar: some View {
@@ -963,7 +968,7 @@ struct GroupInfoView: View {
             .buttonStyle(.plain)
 
             Button {
-                showMedia = true
+                activeSheet = .media
             } label: {
                 VStack(spacing: 6) {
                     Image(systemName: "photo.on.rectangle")
@@ -1028,7 +1033,7 @@ struct GroupInfoView: View {
                 if isOwner {
                     Divider().padding(.leading, 68)
                     Button {
-                        showAdd = true
+                        activeSheet = .add
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "person.badge.plus")
@@ -1105,7 +1110,7 @@ struct GroupInfoView: View {
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                 )
                 Button {
-                    showMedia = true
+                    activeSheet = .media
                 } label: {
                     Text("すべて表示")
                         .font(.body)
@@ -1127,7 +1132,7 @@ struct GroupInfoView: View {
         VStack(spacing: 0) {
             Button {
                 ttlSeconds = store.ttl(for: group.id)
-                showTTL = true
+                activeSheet = .ttl
             } label: {
                 row(
                     "消えるメッセージ",
@@ -1139,7 +1144,7 @@ struct GroupInfoView: View {
             .buttonStyle(.plain)
             Divider().padding(.leading, 54)
             Button {
-                showNotifyPrefs = true
+                activeSheet = .notify
             } label: {
                 row(
                     "音と通知",
@@ -1154,7 +1159,7 @@ struct GroupInfoView: View {
                 Button {
                     editName = group.name
                     editDesc = group.desc ?? ""
-                    showEdit = true
+                    activeSheet = .edit
                 } label: {
                     row("グループ名と説明", "pencil", chevron: true)
                 }
