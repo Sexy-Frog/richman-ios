@@ -27,6 +27,10 @@ enum LocalStore {
         var outbox: [OutboxItem]?
         /// Unsent composer text per chat; optional for older state.
         var drafts: [String: String]?
+        /// Public "@name" claimed on the relay; optional for older state.
+        var username: String?
+        /// Free-form profile text shared with contacts.
+        var bio: String?
     }
 
     static var fileURL: URL {

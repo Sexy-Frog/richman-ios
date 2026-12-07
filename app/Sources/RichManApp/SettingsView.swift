@@ -13,6 +13,8 @@ struct SettingsView: View {
 
     @State private var showNameEdit = false
     @State private var showMyQR = false
+    @State private var showProfileEdit = false
+    @State private var copiedHandle = false
     @State private var showPrivacyTutorial = false
     @State private var zone = SecurityZoneStore.zones
     @State private var showZonesDirect: Bool = {
@@ -41,28 +43,35 @@ struct SettingsView: View {
                             .foregroundStyle(.tertiary)
                     }
                     .contentShape(Rectangle())
-                    .onTapGesture { showNameEdit = true }
+                    .onTapGesture { showProfileEdit = true }
 
                     Button {
-                        showMyQR = true
+                        if store.username.isEmpty {
+                            showProfileEdit = true
+                        } else {
+                            UIPasteboard.general.string = "@" + store.username
+                            copiedHandle = true
+                        }
                     } label: {
                         HStack(spacing: 8) {
-                            Label("ID", systemImage: "qrcode")
+                            Label("@ID", systemImage: "at")
                                 .font(.footnote)
                                 .foregroundStyle(RM.onSurface)
                             Spacer()
-                            Text(shortId)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
+                            Text(
+                                store.username.isEmpty
+                                    ? "未設定"
+                                    : "@" + store.username
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
                     }
                     .buttonStyle(.plain)
-                    .onLongPressGesture {
-                        UIPasteboard.general.string = store.myId
-                    }
                 } header: {
                     Text("プロフィール")
                 }
@@ -127,10 +136,16 @@ struct SettingsView: View {
             .navigationDestination(isPresented: $showZonesDirect) {
                 PrivacyZoneSettingsView(zones: $zone)
             }
-            .sheet(isPresented: $showMyQR) {
-                AddFriendView()
+            .sheet(isPresented: $showProfileEdit) {
+                ProfileEditView()
                     .environmentObject(store)
+                    .environmentObject(profile)
                     .environmentObject(tor)
+            }
+            .alert("IDをコピーしました", isPresented: $copiedHandle) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("@" + store.username)
             }
             .sheet(isPresented: $showNameEdit) {
                 ProfileEditSheet()
@@ -149,6 +164,11 @@ struct SettingsView: View {
                     privacyTutorialSeen = true
                     showPrivacyTutorial = true
                 }
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "rm.profileEdit") {
+                    showProfileEdit = true
+                }
+                #endif
             }
         }
     }

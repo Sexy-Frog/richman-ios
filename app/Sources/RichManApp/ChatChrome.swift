@@ -22,6 +22,14 @@ enum BubbleStyle {
         )
     }
 
+    /// Signal sizes bubbles relative to the transcript width (about 78%).
+    /// A fixed 300 pt cap looked cramped on the Pro Max and wasted space on
+    /// smaller phones.
+    static var maxBubbleWidth: CGFloat {
+        let screen = UIScreen.main.bounds.width
+        return min(360, max(260, screen * 0.78))
+    }
+
     static func color(mine: Bool, mentioned: Bool = false) -> Color {
         if mine { return RM.bubbleMe }
         if mentioned { return RM.primary.opacity(0.16) }

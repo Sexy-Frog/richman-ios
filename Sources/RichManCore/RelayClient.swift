@@ -75,6 +75,50 @@ public final class RelayClient {
         }
     }
 
+    // MARK: Usernames
+
+    /// Register a human-readable "@name" for this identity. The relay keeps the
+    /// first claim for a name and refuses to re-point it, so an existing handle
+    /// cannot be hijacked. The signature is over `usernamePayload`.
+    public func claimUsername(
+        name: String, uid: String, signature: Data
+    ) async throws {
+        let body = try jsonBody([
+            "u": name,
+            "uid": uid,
+            "s": Base64URL.encode(signature),
+        ])
+        _ = try await postRaw(
+            "v1/username/claim", body: body, contentType: Self.jsonType
+        )
+    }
+
+    /// Resolve "@name" to an identity id plus the identity's signature over the
+    /// canonical payload. The caller must verify the signature before trusting
+    /// the id (the relay cannot forge it).
+    public func resolveUsername(
+        _ name: String
+    ) async throws -> (uid: String, signature: Data)? {
+        let body = try jsonBody(["u": name])
+        do {
+            let resp = try await postRaw(
+                "v1/username/resolve", body: body,
+                contentType: Self.jsonType
+            )
+            let obj = try jsonObject(resp.body)
+            guard let uid = obj["uid"] as? String,
+                  let encoded = obj["s"] as? String else { return nil }
+            return (uid, try Base64URL.decode(encoded))
+        } catch RelayError.http(let status, _) where status == 404 {
+            return nil
+        }
+    }
+
+    /// Canonical bytes signed by the identity key when claiming a name.
+    public static func usernamePayload(_ name: String, uid: String) -> Data {
+        Data("richman-username-v1\n\(name)\n\(uid)".utf8)
+    }
+
     // MARK: Messages
 
     public func send(

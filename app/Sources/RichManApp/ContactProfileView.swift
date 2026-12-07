@@ -17,6 +17,10 @@ struct ContactProfileView: View {
     @State private var showReport = false
     @State private var confirmClear = false
     @State private var confirmRemove = false
+    @State private var showTTL = false
+    @State private var ttlSeconds = 0
+    @State private var showSafety = false
+    @State private var showAllMedia = false
 
     private var liveContact: Contact { store.contact(contact.id) ?? contact }
     private var name: String { liveContact.name }
@@ -35,10 +39,12 @@ struct ContactProfileView: View {
                     header
                     pills
                     infoCard
-                    notificationRow
+                    chatSettingsCard
                     mediaSection
+                    sharedGroupsSection
                     helpSection
                     actionsCard
+                    dangerCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 32)
@@ -75,6 +81,21 @@ struct ContactProfileView: View {
             }
             .sheet(isPresented: $showReport) {
                 ReportSheet(contact: contact).environmentObject(store)
+            }
+            .sheet(isPresented: $showTTL, onDismiss: {
+                store.setTTL(ttlSeconds, for: contact.id)
+            }) {
+                TTLSheet(seconds: $ttlSeconds)
+            }
+            .sheet(isPresented: $showSafety) {
+                SafetyNumberView(
+                    myId: store.myId,
+                    peerId: contact.id,
+                    peerName: name
+                )
+            }
+            .sheet(isPresented: $showAllMedia) {
+                AllMediaSheet(messages: media)
             }
             .confirmationDialog(
                 "トークを削除しますか？",
@@ -122,6 +143,13 @@ struct ContactProfileView: View {
                         .foregroundStyle(RM.primary)
                         .accessibilityLabel("安全番号を確認済み")
                 }
+            }
+            if let bio = liveContact.bio, !bio.isEmpty {
+                Text(bio)
+                    .font(.subheadline)
+                    .foregroundStyle(RM.onSurface)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
             }
             Text(shortId)
                 .font(.caption.monospaced())
@@ -196,26 +224,64 @@ struct ContactProfileView: View {
         .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var notificationRow: some View {
-        Menu {
-            Button("1時間") { store.mute(contact.id, for: 3600) }
-            Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
-            Button("1日") { store.mute(contact.id, for: 86_400) }
-            Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
-            Button("常に") { store.mute(contact.id, for: nil) }
-            if muted {
-                Divider()
-                Button("ミュートを解除") { store.mute(contact.id, for: 0) }
+    private var chatSettingsCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                ttlSeconds = store.ttl(for: contact.id)
+                showTTL = true
+            } label: {
+                rowLabel(
+                    "消えるメッセージ",
+                    "timer",
+                    detail: ttlLabel(store.ttl(for: contact.id)),
+                    chevron: true
+                )
             }
-        } label: {
-            rowLabel(
-                "音と通知",
-                "speaker.wave.2",
-                detail: muted ? "ミュート中" : nil,
-                chevron: true
-            )
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                renameName = name
+                showRename = true
+            } label: {
+                rowLabel("ニックネーム", "pencil", chevron: true)
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Menu {
+                Button("1時間") { store.mute(contact.id, for: 3600) }
+                Button("8時間") { store.mute(contact.id, for: 8 * 3600) }
+                Button("1日") { store.mute(contact.id, for: 86_400) }
+                Button("1週間") { store.mute(contact.id, for: 7 * 86_400) }
+                Button("常に") { store.mute(contact.id, for: nil) }
+                if muted {
+                    Divider()
+                    Button("ミュートを解除") { store.mute(contact.id, for: 0) }
+                }
+            } label: {
+                rowLabel(
+                    "音と通知",
+                    "speaker.wave.2",
+                    detail: muted ? "ミュート中" : nil,
+                    chevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+
+            Button {
+                showSafety = true
+            } label: {
+                rowLabel("安全番号の検証", "checkmark.shield", chevron: true)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func ttlLabel(_ seconds: Int) -> String {
+        seconds <= 0 ? "オフ" : TTLFormat.label(seconds)
     }
 
     private var mediaSection: some View {
@@ -247,6 +313,17 @@ struct ContactProfileView: View {
                     RM.surface,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                 )
+                Button {
+                    showAllMedia = true
+                } label: {
+                    Text("すべて表示")
+                        .font(.body)
+                        .foregroundStyle(RM.onSurface)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -271,6 +348,84 @@ struct ContactProfileView: View {
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
         }
+    }
+
+    private var sharedGroupsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("共通のグループ")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+                .padding(.leading, 4)
+            if sharedGroups.isEmpty {
+                Text("共通のグループはありません")
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(
+                        RM.surface,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(sharedGroups) { group in
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.3.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(Brand.signalBlue, in: Circle())
+                            Text(group.name)
+                                .font(.body)
+                                .foregroundStyle(RM.onSurface)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
+                }
+                .background(
+                    RM.surface,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+            }
+        }
+    }
+
+    private var sharedGroups: [ChatGroup] {
+        store.groups.filter { $0.memberIds.contains(contact.id) }
+    }
+
+    private var dangerCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                store.setBlocked(contact.id, !store.isBlocked(contact.id))
+            } label: {
+                rowLabel(
+                    store.isBlocked(contact.id)
+                        ? "ブロックを解除" : "ユーザーをブロック",
+                    "nosign",
+                    tint: RM.error,
+                    iconColor: RM.error,
+                    chevron: false
+                )
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 54)
+            Button {
+                showReport = true
+            } label: {
+                rowLabel(
+                    "スパムとして報告",
+                    "exclamationmark.circle",
+                    tint: RM.error,
+                    iconColor: RM.error,
+                    chevron: false
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var helpSection: some View {
@@ -298,15 +453,6 @@ struct ContactProfileView: View {
     private var actionsCard: some View {
         VStack(spacing: 0) {
             Button {
-                renameName = name
-                showRename = true
-            } label: {
-                rowLabel("名前を変更", "pencil", chevron: true)
-            }
-            .buttonStyle(.plain)
-            Divider().padding(.leading, 54)
-
-            Button {
                 store.setVerified(contact.id, liveContact.verified != true)
             } label: {
                 rowLabel(
@@ -314,27 +460,6 @@ struct ContactProfileView: View {
                     "checkmark.shield",
                     chevron: true
                 )
-            }
-            .buttonStyle(.plain)
-            Divider().padding(.leading, 54)
-
-            Button {
-                store.setBlocked(contact.id, !store.isBlocked(contact.id))
-            } label: {
-                rowLabel(
-                    store.isBlocked(contact.id) ? "ブロックを解除" : "ブロック",
-                    "hand.raised",
-                    detail: nil,
-                    chevron: true
-                )
-            }
-            .buttonStyle(.plain)
-            Divider().padding(.leading, 54)
-
-            Button {
-                showReport = true
-            } label: {
-                rowLabel("通報", "flag", tint: .orange, iconColor: .orange, chevron: true)
             }
             .buttonStyle(.plain)
             Divider().padding(.leading, 54)
@@ -388,5 +513,67 @@ struct ContactProfileView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
+    }
+}
+
+
+/// Full "すべてのメディア" grid for a conversation.
+struct AllMediaSheet: View {
+    let messages: [ChatMessage]
+    @Environment(\.dismiss) private var dismiss
+
+    private let columns = [
+        GridItem(.adaptive(minimum: 96), spacing: 6),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if messages.isEmpty {
+                    ContentUnavailableView(
+                        "メディアがありません",
+                        systemImage: "photo.on.rectangle",
+                        description: Text("このトークで送受信した写真やファイルがここに表示されます。")
+                    )
+                } else {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(messages) { message in
+                            tile(message)
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+            .background(RM.background)
+            .navigationTitle("すべてのメディア")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tile(_ message: ChatMessage) -> some View {
+        if message.kind == .image, let name = message.mediaName {
+            MediaThumbnail(name: name, maxWidth: 120, maxHeight: 120)
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: "doc.fill")
+                    .font(.title3)
+                Text(message.body)
+                    .font(.system(size: 10))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(RM.onSurfaceVariant)
+            .frame(width: 96, height: 96)
+            .background(
+                RM.surfaceVariant,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+        }
     }
 }

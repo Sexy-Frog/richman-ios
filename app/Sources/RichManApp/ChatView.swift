@@ -64,7 +64,7 @@ struct ChatView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 8) {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { pair in
                             if let unreadDivider, pair.element.id == unreadDivider {
                                 unreadDividerRow
@@ -861,7 +861,10 @@ private struct MessageBubble: View {
                     reactionsRow(reactions)
                 }
             }
-            .frame(maxWidth: 300, alignment: message.mine ? .trailing : .leading)
+            .frame(
+                maxWidth: BubbleStyle.maxBubbleWidth,
+                alignment: message.mine ? .trailing : .leading
+            )
 
             if !message.mine { Spacer(minLength: 44) }
         }

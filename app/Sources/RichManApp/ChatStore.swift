@@ -29,6 +29,10 @@ enum DirectoryLookupError: Error { case notFound }
 @MainActor
 final class ChatStore: ObservableObject {
     @Published var displayName: String
+    /// Public handle claimed on the relay ("@name").
+    @Published private(set) var username: String = ""
+    /// Profile text shared with contacts.
+    @Published private(set) var bio: String = ""
     @Published var contacts: [Contact] = []
     @Published var groups: [ChatGroup] = []
     @Published private(set) var messagesByPeer: [String: [ChatMessage]] = [:]
@@ -159,6 +163,8 @@ final class ChatStore: ObservableObject {
             directoryBoxes = Set(state.directoryBoxes ?? [])
             outbox = state.outbox ?? []
             drafts = state.drafts ?? [:]
+            username = state.username ?? ""
+            bio = state.bio ?? ""
             blockedIds = Set(state.blocked)
             loaded = true
         case .empty:
@@ -200,6 +206,8 @@ final class ChatStore: ObservableObject {
         directoryBoxes.removeAll()
         lastDirectoryPublishAt = nil
         outbox.removeAll()
+        username = ""
+        bio = ""
         blockedIds.removeAll()
     }
 
@@ -266,7 +274,9 @@ final class ChatStore: ObservableObject {
                 blocked: Array(blockedIds),
                 directoryBoxes: Array(directoryBoxes),
                 outbox: outbox,
-                drafts: drafts
+                drafts: drafts,
+                username: username.isEmpty ? nil : username,
+                bio: bio.isEmpty ? nil : bio
             )
         )
     }
@@ -988,7 +998,7 @@ final class ChatStore: ObservableObject {
     private func announceProfileIfNeeded() {
         guard !profileAnnounced, relayService() != nil else { return }
         profileAnnounced = true
-        sendProfile(ProfileMessage(n: wireName, av: -1))
+        sendProfile(ProfileMessage(n: wireName, bio: bio.isEmpty ? nil : bio, av: -1))
     }
 
     /// Apply a decrypted inbound message: learn the peer's reply mailbox,
@@ -1102,6 +1112,10 @@ final class ChatStore: ObservableObject {
                contacts[index].nameOverridden != true,
                contacts[index].name != name {
                 contacts[index].name = name
+                changed = true
+            }
+            if contacts[index].bio != profile.bio {
+                contacts[index].bio = profile.bio
                 changed = true
             }
             if profile.av == 0 {
@@ -1573,7 +1587,7 @@ final class ChatStore: ObservableObject {
         guard !trimmed.isEmpty else { return }
         displayName = trimmed
         UserDefaults.standard.set(trimmed, forKey: "rm.displayName")
-        sendProfile(ProfileMessage(n: trimmed, av: -1))
+        sendProfile(ProfileMessage(n: trimmed, bio: bio.isEmpty ? nil : bio, av: -1))
         scheduleSave()
         // Push the new name to the relay's user registry right away so the
         // operator dashboard shows the current name without waiting for the
@@ -3474,18 +3488,87 @@ final class ChatStore: ObservableObject {
                 uid: myId, bundle: bundle, signature: signature
             )
             lastDirectoryPublishAt = Date()
+            if !username.isEmpty,
+               let signature = try? crypto.signDirectory(
+                   RelayClient.usernamePayload(username, uid: myId)
+               ) {
+                try? await service.claimUsername(
+                    name: username, uid: myId, signature: signature
+                )
+            }
             registerPushIfNeeded(force: true)
         } catch {
             // Directory is best-effort; QR/link invites still work.
         }
     }
 
+    func setBio(_ text: String) {
+        let trimmed = String(
+            text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160)
+        )
+        guard trimmed != bio else { return }
+        bio = trimmed
+        scheduleSave()
+        sendProfile(
+            ProfileMessage(
+                n: wireName,
+                bio: trimmed.isEmpty ? nil : trimmed,
+                av: -1
+            )
+        )
+    }
+
+    /// Claim "@name" for this identity. The relay keeps the first claim, so a
+    /// taken name fails; re-claiming our own name is idempotent.
+    func claimUsername(
+        _ raw: String, using transport: RelayTransport?
+    ) async throws {
+        let name = UsernameRules.normalize(raw)
+        if let problem = UsernameRules.validate(name) { throw problem }
+        guard let transport else { throw InviteError.malformed }
+        let payload = RelayClient.usernamePayload(name, uid: myId)
+        let signature = try crypto.signDirectory(payload)
+        try await RelayClient(transport: transport).claimUsername(
+            name: name, uid: myId, signature: signature
+        )
+        username = name
+        scheduleSave()
+    }
+
+    /// Resolve "@name" to an identity id, verifying the identity's signature so
+    /// the relay cannot point the handle at somebody else.
+    func resolveUsername(
+        _ raw: String, using transport: RelayTransport?
+    ) async throws -> String {
+        let name = UsernameRules.normalize(raw)
+        guard UsernameRules.validate(name) == nil else {
+            throw DirectoryLookupError.notFound
+        }
+        guard let transport else { throw InviteError.malformed }
+        guard let found = try await RelayClient(transport: transport)
+            .resolveUsername(name) else {
+            throw DirectoryLookupError.notFound
+        }
+        let payload = RelayClient.usernamePayload(name, uid: found.uid)
+        guard crypto.verifyDirectory(
+            payload, signature: found.signature, identityId: found.uid
+        ) else { throw InviteError.mismatchedIdentity }
+        return found.uid
+    }
+
     /// Add a friend from the relay directory by their user ID.
     func addFriend(
         byId rawId: String, using transport: RelayTransport?
     ) async throws -> Contact {
-        let id = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty, id != myId else { throw InviteError.selfAdd }
+        var id = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { throw InviteError.malformed }
+        // "@name" (or a bare handle) resolves through the username registry
+        // first; full identity ids are used as-is.
+        let handle = id.hasPrefix("@") ? String(id.dropFirst()) : id
+        if handle.count < 40, UsernameRules.validate(handle) == nil {
+            id = try await resolveUsername(handle, using: transport)
+        }
+        guard id != myId else { throw InviteError.selfAdd }
         if let existing = contact(id) { return existing }
         guard let transport else { throw InviteError.malformed }
         guard let found = try await RelayClient(transport: transport)
@@ -3507,7 +3590,7 @@ final class ChatStore: ObservableObject {
         )
         contacts.append(c)
         scheduleSave()
-        sendProfile(ProfileMessage(n: wireName, av: -1), to: c.id)
+        sendProfile(ProfileMessage(n: wireName, bio: bio.isEmpty ? nil : bio, av: -1), to: c.id)
         if let image = avatarProvider?() {
             Task { await self.uploadAvatar(image, to: c.id) }
         }
@@ -3564,7 +3647,7 @@ final class ChatStore: ObservableObject {
         scheduleSave()
         // Announce ourselves immediately so the inviter's app creates the
         // contact without waiting for the first chat message.
-        sendProfile(ProfileMessage(n: wireName, av: -1), to: c.id)
+        sendProfile(ProfileMessage(n: wireName, bio: bio.isEmpty ? nil : bio, av: -1), to: c.id)
         if let image = avatarProvider?() {
             Task { await self.uploadAvatar(image, to: c.id) }
         }
@@ -3599,6 +3682,8 @@ struct Contact: Identifiable, Hashable, Codable {
     /// Last online presence signal (optional keeps old state decodable).
     var presenceOnline: Bool? = nil
     var lastSeenAt: Date? = nil
+    /// Profile text shared by the peer (`profile.bio`).
+    var bio: String? = nil
     /// Local “安全番号を確認済み” mark (Signal's verified state).
     var verified: Bool? = nil
     var pinned: Bool? = nil

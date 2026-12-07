@@ -704,8 +704,14 @@ struct FriendsView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var isSelf: Bool { normalizedQuery == store.myId }
+    private var isSelf: Bool {
+        if normalizedQuery == store.myId { return true }
+        let handle = UsernameRules.normalize(normalizedQuery)
+        return !store.username.isEmpty && handle == store.username
+    }
 
+    /// A raw identity id is 43 base64url chars; anything shorter that passes the
+    /// username rules is treated as "@name".
     private var looksLikeID: Bool {
         let value = normalizedQuery
         guard value.count >= 16 else { return false }
@@ -714,6 +720,12 @@ struct FriendsView: View {
         )
         return value.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
+
+    private var looksLikeUsername: Bool {
+        UsernameRules.validate(normalizedQuery) == nil
+    }
+
+    private var canLookup: Bool { looksLikeID || looksLikeUsername }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -737,7 +749,7 @@ struct FriendsView: View {
             .searchable(text: $query, prompt: "名前またはユーザーIDで検索")
             .onSubmit(of: .search) {
                 if !matches.isEmpty { return }
-                guard looksLikeID, !isSelf else { return }
+                guard canLookup, !isSelf else { return }
                 Task { await lookupID() }
             }
             .onChange(of: query) { _, _ in
@@ -853,7 +865,11 @@ struct FriendsView: View {
                                 Image(systemName: "person.badge.plus")
                                     .foregroundStyle(RM.primary)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("IDで追加")
+                                    Text(
+                                        looksLikeUsername
+                                            ? "「@\(UsernameRules.normalize(normalizedQuery))」を追加"
+                                            : "IDで追加"
+                                    )
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(RM.onSurface)
                                     Text(shortQuery)
@@ -864,8 +880,8 @@ struct FriendsView: View {
                                 }
                             }
                         }
-                        .disabled(!looksLikeID)
-                        .opacity(looksLikeID ? 1 : 0.5)
+                        .disabled(!canLookup)
+                        .opacity(canLookup ? 1 : 0.5)
                     case .searching:
                         HStack(spacing: 10) {
                             ProgressView()
@@ -893,7 +909,7 @@ struct FriendsView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("見つかりませんでした", systemImage: "questionmark.circle")
                                 .font(.subheadline.weight(.semibold))
-                            Text("IDを確認してください。相手がTENKIを起動していないと、一時的に見つからないことがあります。")
+                            Text("IDまたはユーザー名を確認してください。相手がTENKIを起動していないと、一時的に見つからないことがあります。")
                                 .font(.caption)
                                 .foregroundStyle(RM.onSurfaceVariant)
                             HStack(spacing: 10) {

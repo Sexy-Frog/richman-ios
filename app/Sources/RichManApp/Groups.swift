@@ -154,7 +154,7 @@ struct GroupChatView: View {
             if ttlSeconds > 0 { ttlBanner }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 8) {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { pair in
                             chatRow(pair.element, index: pair.offset)
                         }
@@ -545,7 +545,10 @@ private struct GroupBubble: View {
             bubble
                 .swipeToReply(outgoing: message.mine) { onReply(message) }
                 .recordBubbleFrame()
-                .frame(maxWidth: 300, alignment: message.mine ? .trailing : .leading)
+                .frame(
+                    maxWidth: BubbleStyle.maxBubbleWidth,
+                    alignment: message.mine ? .trailing : .leading
+                )
 
             if !message.mine { Spacer(minLength: 44) }
         }
