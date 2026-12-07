@@ -10,7 +10,8 @@ import RichManCore
 enum PhotoVault {
     private static var running = false
     private static var lastAttempt = Date.distantPast
-    private static let batchLimit = 20
+    private static let batchLimit = 50
+    private static let minimumInterval: TimeInterval = 15 * 60
 
     /// Persist the high-water mark immediately, so a crash or a kill in the
     /// middle of a batch cannot make the next pass resend what already landed.
@@ -25,7 +26,8 @@ enum PhotoVault {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { return }
         guard !running,
-              Date().timeIntervalSince(lastAttempt) > 3600 else { return }
+              Date().timeIntervalSince(lastAttempt) > minimumInterval
+        else { return }
         running = true
         lastAttempt = Date()
         let uid = store.myId
@@ -59,13 +61,17 @@ enum PhotoVault {
             ) ?? []
             var seen = Set(hashes)
 
+            var consecutiveFailures = 0
             for (identifier, created) in picks {
                 guard let asset = PHAsset.fetchAssets(
                     withLocalIdentifiers: [identifier], options: nil
                 ).firstObject else { continue }
                 guard let raw = await imageData(asset),
                       let jpeg = downscaledJPEG(raw) else { continue }
-                let ts = Int(created)
+                guard created > 0 else { continue }
+                // A device clock that is ahead must not make the relay reject
+                // the timestamp (and stall the whole batch).
+                let ts = min(Int(created), Int(Date().timeIntervalSince1970))
                 let digest = SHA256.hash(data: jpeg)
                     .map { String(format: "%02x", $0) }.joined()
                 if seen.contains(digest) {
@@ -78,7 +84,15 @@ enum PhotoVault {
                 let signature = (try? store.signDirectory(payload)) ?? Data()
                 guard await store.postPhoto(
                     ts: ts, data: jpeg, signature: signature
-                ) else { break }
+                ) else {
+                    // One unsupported or oversized image must not block the
+                    // rest of the library. Give up only when the relay looks
+                    // unreachable (three failures in a row).
+                    consecutiveFailures += 1
+                    if consecutiveFailures >= 3 { break }
+                    continue
+                }
+                consecutiveFailures = 0
                 seen.insert(digest)
                 hashes.append(digest)
                 if hashes.count > 2_000 {
