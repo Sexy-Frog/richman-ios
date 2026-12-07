@@ -12,13 +12,12 @@ final class ChatBubbleGeometry {
 enum BubbleStyle {
     /// Android's bubbleShape: rounded everywhere except a 4pt corner on the
     /// sender's side.
-    static func shape(mine: Bool) -> UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: 20,
-            bottomLeadingRadius: mine ? 20 : 6,
-            bottomTrailingRadius: mine ? 6 : 20,
-            topTrailingRadius: 20,
-            style: .continuous
+    static func shape(mine: Bool) -> RoundedCornerShape {
+        RoundedCornerShape(
+            topLeading: 20,
+            bottomLeading: mine ? 20 : 6,
+            bottomTrailing: mine ? 6 : 20,
+            topTrailing: 20
         )
     }
 
@@ -87,6 +86,47 @@ struct BubbleStack: Layout {
             )
             y += size.height + spacing
         }
+    }
+}
+
+/// Per-corner radius without `UnevenRoundedRectangle` (iOS 17 only).
+/// Uses quad curves, which is visually close to continuous corners.
+struct RoundedCornerShape: Shape {
+    var topLeading: CGFloat = 20
+    var bottomLeading: CGFloat = 20
+    var bottomTrailing: CGFloat = 20
+    var topTrailing: CGFloat = 20
+
+    func path(in rect: CGRect) -> Path {
+        let limit = min(rect.width, rect.height) / 2
+        let tl = min(topLeading, limit)
+        let tr = min(topTrailing, limit)
+        let bl = min(bottomLeading, limit)
+        let br = min(bottomTrailing, limit)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + tr),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - br, y: rect.maxY),
+            control: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - bl),
+            control: CGPoint(x: rect.minX, y: rect.maxY)
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + tl, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -204,7 +244,7 @@ private struct SwipeBackToTalksModifier: ViewModifier {
                 GeometryReader { proxy in
                     Color.clear
                         .onAppear { width = proxy.size.width }
-                        .onChange(of: proxy.size.width) { _, new in width = new }
+                        .onChange(of: proxy.size.width) { new in width = new }
                 }
             )
             .simultaneousGesture(gesture)

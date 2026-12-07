@@ -75,12 +75,12 @@ struct AddFriendView: View {
             .task {
                 if myInvite.isEmpty { await makeInvite() }
             }
-            .onChange(of: tor.phase) { _, phase in
+            .onChange(of: tor.phase) { phase in
                 if phase == .ready, qr == nil, !generating {
                     Task { await makeInvite(regenerate: true) }
                 }
             }
-            .onChange(of: pickedItem) { _, item in
+            .onChange(of: pickedItem) { item in
                 guard let item else { return }
                 Task { await importImage(item) }
             }

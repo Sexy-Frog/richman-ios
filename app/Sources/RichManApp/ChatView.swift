@@ -135,7 +135,7 @@ struct ChatView: View {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
-                .onChange(of: store.isTyping(contact.id)) { _, typing in
+                .onChange(of: store.isTyping(contact.id)) { typing in
                     withAnimation(.easeOut(duration: 0.2)) {
                         if typing {
                             proxy.scrollTo("typing", anchor: .bottom)
@@ -149,14 +149,13 @@ struct ChatView: View {
                         proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
-                .onChange(of: scrollTarget) { _, target in
+                .onChange(of: scrollTarget) { target in
                     guard let target else { return }
                     withAnimation(.easeInOut(duration: 0.25)) {
                         proxy.scrollTo(target, anchor: .center)
                     }
                     scrollTarget = nil
                 }
-                .defaultScrollAnchor(.bottom)
                 .onPreferenceChange(BubbleFrameKey.self) {
                     bubbleGeometry.frames = $0
                 }
@@ -206,7 +205,7 @@ struct ChatView: View {
             store.sendTyping(false, to: contact.id)
             store.setActivePeer(nil)
         }
-        .onChange(of: draft) { _, text in
+        .onChange(of: draft) { text in
             store.setDraft(text, for: contact.id)
         }
         .sheet(item: $infoMessage) { message in
@@ -301,7 +300,7 @@ struct ChatView: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             store.sendFile(to: contact.id, url: url)
         }
-        .onChange(of: photoItem) { _, item in
+        .onChange(of: photoItem) { item in
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
@@ -720,7 +719,7 @@ struct ChatView: View {
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .focused($composerFocused)
-                .onChange(of: draft) { _, text in
+                .onChange(of: draft) { text in
                     store.sendTyping(!text.isEmpty, to: contact.id)
                 }
                 .padding(.leading, 14)
@@ -1420,6 +1419,28 @@ private struct ChatSearchView: View {
     @State private var query = ""
     @FocusState private var focused: Bool
 
+    private func searchPlaceholder(
+        _ title: String,
+        detail: String?
+    ) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.largeTitle)
+                .foregroundStyle(RM.onSurfaceVariant)
+            Text(title)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            if let detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(24)
+    }
+
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "ja_JP")
@@ -1461,13 +1482,15 @@ private struct ChatSearchView: View {
                 .padding(12)
 
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ContentUnavailableView(
+                    searchPlaceholder(
                         "トーク内を検索",
-                        systemImage: "magnifyingglass",
-                        description: Text("\(peerName)とのメッセージから探します。")
+                        detail: "\(peerName)とのメッセージから探します。"
                     )
                 } else if results.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                    searchPlaceholder(
+                        "「\(query)」に一致するメッセージはありません",
+                        detail: nil
+                    )
                 } else {
                     List(results) { message in
                         Button {

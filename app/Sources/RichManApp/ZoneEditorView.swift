@@ -124,21 +124,21 @@ struct ZoneEditorView: View {
                 zoom: 15
             )
         }
-        .onChange(of: recenterToken) { _, _ in
+        .onChange(of: recenterToken) { _ in
             MapProxy.shared.prefetch(
                 latitude: center.latitude,
                 longitude: center.longitude,
                 zoom: 15
             )
         }
-        .onChange(of: tor.mapStyleURL) { _, _ in
+        .onChange(of: tor.mapStyleURL) { _ in
             MapProxy.shared.prefetch(
                 latitude: center.latitude,
                 longitude: center.longitude,
                 zoom: 15
             )
         }
-        .onChange(of: location.location?.timestamp) { _, _ in
+        .onChange(of: location.location?.timestamp) { _ in
             guard waitingForInitialFix, let fix = location.location else { return }
             waitingForInitialFix = false
             center = fix.coordinate

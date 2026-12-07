@@ -179,7 +179,7 @@ struct RootView: View {
             }
             #endif
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { phase in
             switch phase {
             case .active:
                 privacyCover = false
@@ -252,7 +252,7 @@ struct RootView: View {
                 pendingInvite = PendingInvite(raw: raw)
             }
         }
-        .onChange(of: store.contacts.count) { _, _ in
+        .onChange(of: store.contacts.count) { _ in
             registerPushIfPossible()
         }
         .sheet(item: $notificationChat) { target in
@@ -291,10 +291,10 @@ struct RootView: View {
                 .environmentObject(tor)
                 .environmentObject(location)
         }
-        .onChange(of: location.location?.timestamp) { _, _ in
+        .onChange(of: location.location?.timestamp) { _ in
             if scenePhase == .active { applySecurityZoneIfNeeded() }
         }
-        .onChange(of: lock.locked) { _, locked in
+        .onChange(of: lock.locked) { locked in
             if locked { PrivacyHygiene.scrub() }
             if locked {
                 store.suspendSensitiveState()
@@ -312,13 +312,13 @@ struct RootView: View {
                 }
             }
         }
-        .onChange(of: calls.phase) { _, phase in
+        .onChange(of: calls.phase) { phase in
             if phase == .idle, lockAfterCall {
                 lockAfterCall = false
                 if !lock.locked { lock.lock() }
             }
         }
-        .onChange(of: tor.phase) { _, _ in
+        .onChange(of: tor.phase) { _ in
             // Tor becomes usable some seconds after launch; attach then so the
             // send/receive loop only runs over a live circuit. (The background
             // transition detaches again, so this cannot poll while hidden.)
@@ -598,7 +598,7 @@ struct HubView: View {
                 .tabItem { Label("設定", systemImage: "gearshape.fill") }
                 .tag(2)
         }
-        .onChange(of: store.totalUnread) { _, count in
+        .onChange(of: store.totalUnread) { count in
             UNUserNotificationCenter.current().setBadgeCount(
                 count,
                 withCompletionHandler: nil

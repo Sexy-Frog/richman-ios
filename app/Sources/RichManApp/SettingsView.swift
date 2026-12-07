@@ -396,7 +396,7 @@ private struct SecuritySettingsView: View {
 
             Section {
                 Toggle("オンライン状態を共有", isOn: $sharePresence)
-                    .onChange(of: sharePresence) { _, on in
+                    .onChange(of: sharePresence) { on in
                         store.broadcastPresence(on)
                     }
             } footer: {
@@ -771,7 +771,7 @@ private struct ProfileEditSheet: View {
                 }
             }
             .onAppear { name = store.displayName }
-            .onChange(of: item) { _, newItem in
+            .onChange(of: item) { newItem in
                 guard let newItem else { return }
                 Task {
                     if let data = try? await newItem.loadTransferable(type: Data.self),

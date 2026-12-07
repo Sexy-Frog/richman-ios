@@ -158,7 +158,6 @@ struct GroupChatView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                 }
-                .defaultScrollAnchor(.bottom)
                 .onChange(of: messages.count) {
                     if let last = messages.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -203,7 +202,7 @@ struct GroupChatView: View {
             ttlSeconds = store.ttl(for: group.id)
             store.purgeExpiredGroup(group.id)
         }
-        .onChange(of: draft) { _, text in
+        .onChange(of: draft) { text in
             store.setDraft(text, for: "g:" + group.id)
         }
         .task(id: group.id) {
@@ -230,7 +229,7 @@ struct GroupChatView: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             store.sendFile(toGroup: group.id, url: url)
         }
-        .onChange(of: photoItem) { _, item in
+        .onChange(of: photoItem) { item in
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
@@ -822,7 +821,7 @@ struct GroupInfoView: View {
                 selection: $pickerItem,
                 matching: .images
             )
-            .onChange(of: pickerItem) { _, item in
+            .onChange(of: pickerItem) { item in
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self),
@@ -1205,7 +1204,7 @@ struct GroupInfoView: View {
                 Section("説明") {
                     TextEditor(text: $editDesc)
                         .frame(minHeight: 100)
-                        .onChange(of: editDesc) { _, text in
+                        .onChange(of: editDesc) { text in
                             if text.count > 200 {
                                 editDesc = String(text.prefix(200))
                             }

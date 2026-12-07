@@ -103,7 +103,6 @@ struct TalksView: View {
                         }
                     }
                     .listStyle(.plain)
-                    .contentMargins(.bottom, 88, for: .scrollContent)
                     .navigationDestination(for: Contact.self) { ChatView(contact: $0) }
                     .navigationDestination(for: ChatGroup.self) { GroupChatView(group: $0) }
                 }
@@ -752,7 +751,7 @@ struct FriendsView: View {
                 guard canLookup, !isSelf else { return }
                 Task { await lookupID() }
             }
-            .onChange(of: query) { _, _ in
+            .onChange(of: query) { _ in
                 lookup = .idle
             }
             .toolbar {
@@ -820,7 +819,6 @@ struct FriendsView: View {
             }
         }
         .listStyle(.plain)
-        .contentMargins(.bottom, 88, for: .scrollContent)
         .navigationDestination(for: Contact.self) { ChatView(contact: $0) }
     }
 

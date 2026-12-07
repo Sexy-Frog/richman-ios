@@ -256,7 +256,7 @@ struct OnboardingView: View {
                 GeometryReader { proxy in
                     Color.clear
                         .onAppear { termsViewportHeight = proxy.size.height }
-                        .onChange(of: proxy.size.height) { _, height in
+                        .onChange(of: proxy.size.height) { height in
                             termsViewportHeight = height
                         }
                 }
@@ -290,7 +290,7 @@ struct OnboardingView: View {
                     GeometryReader { proxy in
                         Color.clear
                             .onAppear { termsFooterHeight = proxy.size.height }
-                            .onChange(of: proxy.size.height) { _, height in
+                            .onChange(of: proxy.size.height) { height in
                                 termsFooterHeight = height
                             }
                     }

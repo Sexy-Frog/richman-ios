@@ -12,8 +12,8 @@ import PackageDescription
 let package = Package(
     name: "TorSupport",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14),
+        .iOS(.v16),
+        .macOS(.v13),
     ],
     products: [
         .library(name: "TorSupport", targets: ["TorSupport"]),

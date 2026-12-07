@@ -530,11 +530,19 @@ struct AllMediaSheet: View {
         NavigationStack {
             ScrollView {
                 if messages.isEmpty {
-                    ContentUnavailableView(
-                        "メディアがありません",
-                        systemImage: "photo.on.rectangle",
-                        description: Text("このトークで送受信した写真やファイルがここに表示されます。")
-                    )
+                    VStack(spacing: 10) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.largeTitle)
+                            .foregroundStyle(RM.onSurfaceVariant)
+                        Text("メディアがありません")
+                            .font(.headline)
+                        Text("このトークで送受信した写真やファイルがここに表示されます。")
+                            .font(.footnote)
+                            .foregroundStyle(RM.onSurfaceVariant)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(28)
                 } else {
                     LazyVGrid(columns: columns, spacing: 6) {
                         ForEach(messages) { message in

@@ -80,7 +80,7 @@ struct ProfileEditView: View {
                 .padding(.vertical, 6)
                 .background(RM.background)
             }
-            .onChange(of: item) { _, newItem in
+            .onChange(of: item) { newItem in
                 guard let newItem else { return }
                 Task {
                     if let data = try? await newItem.loadTransferable(type: Data.self),
@@ -256,7 +256,7 @@ struct ProfileEditView: View {
                     .frame(minHeight: 140)
                     .padding(8)
                     .background(RM.surface, in: card)
-                    .onChange(of: bioDraft) { _, text in
+                    .onChange(of: bioDraft) { text in
                         if text.count > 160 {
                             bioDraft = String(text.prefix(160))
                         }
@@ -296,7 +296,7 @@ struct ProfileEditView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.title3)
-                        .onChange(of: usernameDraft) { _, _ in
+                        .onChange(of: usernameDraft) { _ in
                             usernameError = nil
                         }
                 }
