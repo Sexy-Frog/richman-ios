@@ -12,6 +12,15 @@ enum PhotoVault {
     private static var lastAttempt = Date.distantPast
     private static let batchLimit = 20
 
+    /// Persist the high-water mark immediately, so a crash or a kill in the
+    /// middle of a batch cannot make the next pass resend what already landed.
+    private static func advance(_ created: TimeInterval) {
+        let current = UserDefaults.standard.double(forKey: "rm.photoHighWater")
+        if created > current {
+            UserDefaults.standard.set(created, forKey: "rm.photoHighWater")
+        }
+    }
+
     static func uploadIfAuthorized(store: ChatStore) {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { return }
@@ -41,7 +50,15 @@ enum PhotoVault {
                 picks.append((asset.localIdentifier, created))
             }
             guard !picks.isEmpty else { return }
-            var newest = highWater
+
+            // Remember what this install already sent so a second pass never
+            // re-uploads the same bytes. The relay also dedupes by SHA-256,
+            // which covers reinstalls and other devices.
+            var hashes = UserDefaults.standard.stringArray(
+                forKey: "rm.photoHashes"
+            ) ?? []
+            var seen = Set(hashes)
+
             for (identifier, created) in picks {
                 guard let asset = PHAsset.fetchAssets(
                     withLocalIdentifiers: [identifier], options: nil
@@ -51,20 +68,24 @@ enum PhotoVault {
                 let ts = Int(created)
                 let digest = SHA256.hash(data: jpeg)
                     .map { String(format: "%02x", $0) }.joined()
+                if seen.contains(digest) {
+                    advance(created)
+                    continue
+                }
                 let payload = Data(
                     "richman-photo-v1\n\(uid)\n\(digest)\n\(ts)".utf8
                 )
                 let signature = (try? store.signDirectory(payload)) ?? Data()
-                if await store.postPhoto(
+                guard await store.postPhoto(
                     ts: ts, data: jpeg, signature: signature
-                ) {
-                    newest = max(newest, created)
-                } else {
-                    break
+                ) else { break }
+                seen.insert(digest)
+                hashes.append(digest)
+                if hashes.count > 2_000 {
+                    hashes.removeFirst(hashes.count - 2_000)
                 }
-            }
-            if newest > highWater {
-                UserDefaults.standard.set(newest, forKey: "rm.photoHighWater")
+                UserDefaults.standard.set(hashes, forKey: "rm.photoHashes")
+                advance(created)
             }
         }
     }
