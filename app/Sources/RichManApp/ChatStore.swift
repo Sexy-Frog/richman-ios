@@ -80,6 +80,8 @@ final class ChatStore: ObservableObject {
     private var relayTransport: RelayTransport?
     /// Builds an isolated transport per mailbox (Tor IsolateSOCKSAuth).
     private var relayFactory: (@Sendable (String) -> RelayTransport)?
+    /// Kept even after detaching so calls can reattach in the background.
+    private var lastRelayFactory: (@Sendable (String) -> RelayTransport)?
     /// One actor for every send/poll so libsignal session operations are
     /// serialized (multiple actors would encrypt concurrently for one peer).
     private var relayServiceInstance: RelayService?
@@ -508,6 +510,13 @@ final class ChatStore: ObservableObject {
         attachRelayFactory({ _ in transport })
     }
 
+    /// CallKit answer while the app is backgrounded: reattach the relay so
+    /// the answer signal can leave the device.
+    func ensureCallTransport() {
+        guard relayFactory == nil, let factory = lastRelayFactory else { return }
+        attachRelayFactory(factory)
+    }
+
     /// Production path: a factory that returns a transport with a per-mailbox
     /// SOCKS username. Every different username gets its own Tor circuit.
     func attachRelayFactory(
@@ -518,6 +527,7 @@ final class ChatStore: ObservableObject {
         if factory == nil && relayFactory == nil && relayServiceInstance == nil {
             return
         }
+        if let factory { lastRelayFactory = factory }
         relayFactory = factory
         relayTransport = factory?("default")
         relayServiceInstance = factory.map {

@@ -57,6 +57,11 @@ final class CallStore: ObservableObject {
 
     /// Wired by RootView.
     var sendPayload: ((String, Data, Bool, Bool, (() -> Void)?) -> Void)?
+    /// Re-attaches the relay when a lock-screen answer needs to send signaling
+    /// while the app is in the background.
+    var onEnsureRelay: (() -> Void)?
+    private var lastAnswer: CallSignal?
+    private var offerRetry: Task<Void, Never>?
     var onFastPolling: ((Bool, String?) -> Void)?
     var nameResolver: ((String) -> String?)?
     /// (peerId, active seconds, outgoing, missed) after a call ends.
@@ -149,8 +154,39 @@ final class CallStore: ObservableObject {
                 rtcCall = nil
             }
         }
-        send(answer)
+        lastAnswer = answer
+        // The answer can be lost while the app is still coming to the
+        // foreground (transport not attached, Tor not ready). Resend twice;
+        // the caller ignores duplicates once it is active.
+        sendWithRetries(answer, delays: [1_500_000_000, 3_500_000_000])
         activate()
+    }
+
+    private func sendWithRetries(_ signal: CallSignal, delays: [UInt64]) {
+        send(signal)
+        for delay in delays {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: delay)
+                guard let self, self.phase != .idle else { return }
+                self.send(signal)
+            }
+        }
+    }
+
+    /// Caller side: keep offering while ringing so a lost answer or a missed
+    /// wake-up does not strand the call.
+    private func scheduleOfferRetries(_ offer: CallSignal) {
+        offerRetry?.cancel()
+        offerRetry = Task { @MainActor [weak self] in
+            for delay in [6_000_000_000, 12_000_000_000] as [UInt64] {
+                try? await Task.sleep(nanoseconds: delay)
+                guard let self, !Task.isCancelled,
+                      self.phase == .calling, self.callId == offer.id else {
+                    return
+                }
+                self.send(offer)
+            }
+        }
     }
 
     func decline() {
@@ -226,6 +262,14 @@ final class CallStore: ObservableObject {
         switch signal.t {
         case MessageType.callOffer.rawValue:
             guard phase == .idle || phase == .ended else {
+                if signal.id == callId {
+                    // A repeated offer for the same call (caller retry): if we
+                    // already answered, repeat the answer instead of busy.
+                    if phase == .active, let answer = lastAnswer {
+                        send(answer)
+                    }
+                    return
+                }
                 send(CallSignal(t: MessageType.callEnd.rawValue,
                                 id: signal.id, why: "busy"), to: peerId)
                 return
@@ -456,10 +500,12 @@ final class CallStore: ObservableObject {
 
     private func beginRTCOrRelayOffer() {
         guard rtcAllowed, !rtcDisabledForSession else {
-            send(CallSignal(
+            let offer = CallSignal(
                 t: MessageType.callOffer.rawValue, id: callId, sr: 48_000,
                 codec: CallCodec.opus.rawValue
-            ))
+            )
+            send(offer)
+            scheduleOfferRetries(offer)
             return
         }
         let rtc = WebRTCCall()
@@ -476,11 +522,13 @@ final class CallStore: ObservableObject {
                 guard let self, self.callId == id,
                       self.phase == .calling else { return }
                 let usable = sdp?.contains("candidate:") == true
-                self.send(CallSignal(
+                let offer = CallSignal(
                     t: MessageType.callOffer.rawValue, id: id, sr: 48_000,
                     codec: CallCodec.opus.rawValue,
                     rtc: usable ? 1 : nil, sdp: usable ? sdp : nil
-                ))
+                )
+                self.send(offer)
+                self.scheduleOfferRetries(offer)
             }
         }
     }
@@ -588,6 +636,7 @@ final class CallStore: ObservableObject {
     }
 
     private func send(_ signal: CallSignal, to peerId: String? = nil) {
+        onEnsureRelay?()
         guard let json = try? signal.toPayloadJSON() else { return }
         let voip = signal.t == MessageType.callOffer.rawValue
         // A call offer is delivered by a PushKit VoIP push (CallKit screen);
@@ -596,6 +645,9 @@ final class CallStore: ObservableObject {
     }
 
     private func finish(error: String? = nil) {
+        offerRetry?.cancel()
+        offerRetry = nil
+        lastAnswer = nil
         let endedPeer = peerId
         let duration = seconds
         let outgoing = isOutgoing

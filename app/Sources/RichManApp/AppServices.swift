@@ -63,6 +63,9 @@ final class AppServices {
                 data, to: peer, silent: silent, voip: voip, completion: done
             )
         }
+        calls.onEnsureRelay = { [weak store] in
+            store?.ensureCallTransport()
+        }
         calls.onFastPolling = { [weak store] on, peer in
             store?.setFastPolling(on, peerId: peer)
         }

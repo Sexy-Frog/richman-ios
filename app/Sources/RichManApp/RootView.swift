@@ -213,7 +213,11 @@ struct RootView: View {
                 location.enterBackground()
                 privacyCover = true
                 backgroundedAt = Date()
-                store.attachRelayFactory(nil)
+                // Calls need the relay for signaling while the screen is
+                // locked; everything else detaches as before.
+                if calls.phase == .idle {
+                    store.attachRelayFactory(nil)
+                }
                 PrivacyStorage.wipeCaches()
                 AppServices.shared.scheduleRefresh()
             case .inactive:
