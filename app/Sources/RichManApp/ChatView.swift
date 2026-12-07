@@ -1200,12 +1200,15 @@ enum PresenceUI {
 
 /// Human-readable label + the presets shown in the timer sheet.
 enum TTLFormat {
-    static let presets = [0, 3600, 86_400, 604_800, 2_592_000]
+    /// Disappearing messages are always on; a conversation without a stored
+    /// timer uses this default.
+    static let defaultSeconds = 86_400  // 1 day
+    static let presets = [3600, 86_400, 604_800, 2_592_000]
     static let minSeconds = 60
     static let maxSeconds = 31_536_000  // 365 days
 
     static func label(_ seconds: Int) -> String {
-        guard seconds > 0 else { return "オフ" }
+        let seconds = seconds > 0 ? seconds : defaultSeconds
         if seconds % 86_400 == 0 { return "\(seconds / 86_400)日" }
         if seconds % 3600 == 0 { return "\(seconds / 3600)時間" }
         if seconds % 60 == 0 { return "\(seconds / 60)分" }
@@ -1226,7 +1229,6 @@ struct TTLSheet: View {
             Form {
                 Section {
                     Picker("消えるメッセージ", selection: $seconds) {
-                        Text("オフ").tag(0)
                         Text("1時間").tag(3600)
                         Text("1日").tag(86_400)
                         Text("7日").tag(604_800)

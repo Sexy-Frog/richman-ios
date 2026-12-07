@@ -1197,7 +1197,8 @@ final class ChatStore: ObservableObject {
                 TtlMessage.self, from: opened.payload
             ) else { return }
             let raw = Int(ttl.ms / 1000)
-            let seconds = raw <= 0 ? 0 : min(
+            // No "off" any more: a peer that sends 0 gets the default timer.
+            let seconds = raw <= 0 ? TTLFormat.defaultSeconds : min(
                 max(raw, TTLFormat.minSeconds),
                 TTLFormat.maxSeconds
             )
@@ -1772,8 +1773,10 @@ final class ChatStore: ObservableObject {
     /// Expiry timestamp for the peer's disappearing timer (nil = off).
     private func expiry(_ peerId: String) -> Int64? {
         let seconds = ttl(for: peerId)
-        guard seconds > 0 else { return nil }
-        return Int64(Date().addingTimeInterval(Double(seconds)).timeIntervalSince1970 * 1000)
+        return Int64(
+            Date().addingTimeInterval(Double(seconds))
+                .timeIntervalSince1970 * 1000
+        )
     }
 
     /// Seal a payload with libsignal and POST it to the peer's mailbox. Does
@@ -2703,11 +2706,18 @@ final class ChatStore: ObservableObject {
     // MARK: disappearing messages
 
     func ttl(for peerId: String) -> Int {
-        UserDefaults.standard.integer(forKey: "rm.ttl.\(peerId)")
+        let stored = UserDefaults.standard.integer(
+            forKey: "rm.ttl.\(peerId)"
+        )
+        guard stored > 0 else { return TTLFormat.defaultSeconds }
+        return min(stored, TTLFormat.maxSeconds)
     }
 
     func setTTL(_ seconds: Int, for peerId: String) {
-        let clamped = seconds <= 0 ? 0 : min(seconds, TTLFormat.maxSeconds)
+        // There is no "off": clamp every choice into [1 minute, 365 days].
+        let clamped = min(
+            max(seconds, TTLFormat.minSeconds), TTLFormat.maxSeconds
+        )
         guard ttl(for: peerId) != clamped else { return }
         UserDefaults.standard.set(clamped, forKey: "rm.ttl.\(peerId)")
         purgeExpired(peerId)
@@ -2791,7 +2801,9 @@ final class ChatStore: ObservableObject {
 
     /// Per-conversation disappearing timer for a group (local to this device).
     func setGroupTTL(_ seconds: Int, for groupId: String) {
-        let clamped = seconds <= 0 ? 0 : min(seconds, TTLFormat.maxSeconds)
+        let clamped = min(
+            max(seconds, TTLFormat.minSeconds), TTLFormat.maxSeconds
+        )
         UserDefaults.standard.set(clamped, forKey: "rm.ttl.\(groupId)")
         purgeExpiredGroup(groupId)
     }
