@@ -137,6 +137,9 @@ final class AppServices {
         // the real identity/state before trying to decrypt the offer.
         _ = store.recoverAfterUnlock()
         guard let factory = transportFactory() else { return }
+        // `relayReady` can be true while the factory was detached when the app
+        // was backgrounded; reattach so the offer can actually be fetched.
+        store.ensureCallTransport()
         if !store.relayReady {
             store.attachRelayFactory(factory, startPolling: false)
         }
@@ -154,6 +157,7 @@ final class AppServices {
     @MainActor
     func rejectUnfetchedCall(box: String?) {
         guard let box, let store else { return }
+        store.ensureCallTransport()
         if !store.relayReady, let factory = transportFactory() {
             store.attachRelayFactory(factory, startPolling: false)
         }
