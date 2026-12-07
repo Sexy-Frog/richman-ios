@@ -726,15 +726,31 @@ final class CallStore: ObservableObject {
     }
 
     private func ensureMic(_ completion: @escaping (Bool) -> Void) {
-        switch AVAudioApplication.shared.recordPermission {
+        if #available(iOS 17.0, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted:
+                completion(true)
+            case .denied:
+                completion(false)
+            case .undetermined:
+                // A lock-screen answer cannot present the prompt; it is asked
+                // the first time the app is used in the foreground.
+                AVAudioApplication.requestRecordPermission { granted in
+                    DispatchQueue.main.async { completion(granted) }
+                }
+            @unknown default:
+                completion(false)
+            }
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        switch session.recordPermission {
         case .granted:
             completion(true)
         case .denied:
             completion(false)
         case .undetermined:
-            // A lock-screen answer cannot present the permission prompt; it is
-            // requested the first time the app is used in the foreground.
-            AVAudioApplication.requestRecordPermission { granted in
+            session.requestRecordPermission { granted in
                 DispatchQueue.main.async { completion(granted) }
             }
         @unknown default:

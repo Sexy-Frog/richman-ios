@@ -130,7 +130,7 @@ struct ChatView: View {
                         .allowsHitTesting(false)
                     }
                 }
-                .onChange(of: messages.count) {
+                .onChange(of: messages.count) { _ in
                     if let last = messages.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
