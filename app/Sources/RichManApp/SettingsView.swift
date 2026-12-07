@@ -350,13 +350,18 @@ private struct NotificationSettingsView: View {
                 if notificationSound {
                     Picker("通知音の種類", selection: $notificationSoundName) {
                         Text("デフォルト").tag("")
+                        Text("チーン").tag("ding.wav")
                         Text("ピン").tag("ping.wav")
                         Text("チャイム").tag("chime.wav")
                         Text("ドロップ").tag("drop.wav")
+                        Text("ノート").tag("note.wav")
+                        Text("グラス").tag("glass.wav")
+                        Text("ポップ").tag("pop.wav")
                         Text("なし").tag("none")
                     }
-                    Button("試聴") { previewSound() }
-                        .font(.footnote.weight(.semibold))
+                    .onChange(of: notificationSoundName) { _ in
+                        previewSound()
+                    }
                 }
             } footer: {
                 Text("アプリが動いている間のローカル通知に本文を表示します。本文は通知センターに一時的に残るため、端末を他人に渡す場面ではオフにしてください。アプリを閉じている時のAPNs通知は、内容をサーバーに送らない設計のため「新しいメッセージ」のみ表示されます。")
@@ -371,9 +376,12 @@ private struct NotificationSettingsView: View {
         }
     }
 
+    /// Play the selected tone immediately; there is no separate preview
+    /// button, matching the per-chat picker.
     private func previewSound() {
         let name = notificationSoundName
         guard !name.isEmpty, name != "none" else {
+            if !name.isEmpty { return }
             AudioServicesPlaySystemSound(1007)
             return
         }
@@ -381,7 +389,9 @@ private struct NotificationSettingsView: View {
         guard let url = Bundle.main.url(
             forResource: base, withExtension: "wav"
         ) else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
         previewPlayer = try? AVAudioPlayer(contentsOf: url)
+        previewPlayer?.prepareToPlay()
         previewPlayer?.play()
     }
 
