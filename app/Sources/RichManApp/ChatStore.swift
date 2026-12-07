@@ -3649,11 +3649,14 @@ final class ChatStore: ObservableObject {
         assignedUsernameNotice = nil
     }
 
+    /// Auto-issued handles start with "user" so they are recognisable, then 12
+    /// lowercase hex chars: valid under the 5-32 / [a-z0-9.] rule and
+    /// effectively collision-free.
     private static func randomUsername() -> String {
         let raw = UUID().uuidString
             .replacingOccurrences(of: "-", with: "")
             .lowercased()
-        return String(raw.prefix(12))
+        return "user" + String(raw.prefix(12))
     }
 
     func setBio(_ text: String) {
