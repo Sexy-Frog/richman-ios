@@ -181,6 +181,23 @@ enum ChatTime {
     }
 }
 
+/// Global Y of the bottom sentinel, used to decide whether the latest
+/// message is visible (onAppear on a 1px sentinel is unreliable in a
+/// LazyVStack because it can be created before it scrolls into view).
+struct ChatBottomYKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
+    }
+}
+
+struct ChatViewportBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct BubbleFrameKey: PreferenceKey {
     static var defaultValue: [CGRect] = []
 

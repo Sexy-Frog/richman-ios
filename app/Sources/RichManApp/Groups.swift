@@ -130,6 +130,9 @@ struct GroupChatView: View {
     @EnvironmentObject private var store: ChatStore
     @State private var draft = ""
     @State private var replyTo: ChatMessage?
+    @State private var atBottom = true
+    @State private var bottomY: CGFloat = .greatestFiniteMagnitude
+    @State private var viewportBottom: CGFloat = 0
     @FocusState private var composerFocused: Bool
     @State private var showInfo = false
     @State private var showTTL = false
@@ -156,19 +159,71 @@ struct GroupChatView: View {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { pair in
                             chatRow(pair.element, index: pair.offset)
                         }
+                        Color.clear
+                            .frame(height: 1)
+                            .id("bottom")
+                            .background(
+                                GeometryReader { g in
+                                    Color.clear.preference(
+                                        key: ChatBottomYKey.self,
+                                        value: g.frame(in: .global).maxY
+                                    )
+                                }
+                            )
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                 }
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(
+                            key: ChatViewportBottomKey.self,
+                            value: g.frame(in: .global).maxY
+                        )
+                    }
+                )
+                .onPreferenceChange(ChatBottomYKey.self) { y in
+                    bottomY = y
+                    atBottom = bottomY <= viewportBottom + 28
+                }
+                .onPreferenceChange(ChatViewportBottomKey.self) { y in
+                    viewportBottom = y
+                    atBottom = bottomY <= viewportBottom + 28
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !atBottom {
+                        Button {
+                            scrollToLatest(proxy)
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(RM.onSurface)
+                                .frame(width: 36, height: 36)
+                                .background(.ultraThinMaterial, in: Circle())
+                                .overlay(
+                                    Circle().stroke(RM.outline, lineWidth: 0.5)
+                                )
+                                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 10)
+                        .accessibilityLabel("最新のメッセージへ")
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: atBottom)
                 .onChange(of: messages.count) { _ in
-                    if let last = messages.last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    scrollToLatest(proxy)
+                }
+                .onChange(of: composerFocused) { focused in
+                    guard focused else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        scrollToLatest(proxy)
                     }
                 }
                 .onAppear {
-                    if let last = messages.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
+                    scrollToLatest(proxy, animated: false)
                 }
                 .onPreferenceChange(BubbleFrameKey.self) {
                     bubbleGeometry.frames = $0
@@ -375,6 +430,17 @@ struct GroupChatView: View {
     }
 
     @ViewBuilder
+    private func scrollToLatest(
+        _ proxy: ScrollViewProxy, animated: Bool = true
+    ) {
+        let work = { proxy.scrollTo("bottom", anchor: .bottom) }
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) { work() }
+        } else {
+            work()
+        }
+    }
+
     private func chatRow(_ message: ChatMessage, index: Int) -> some View {
         if index == 0 ||
             !Calendar.current.isDate(

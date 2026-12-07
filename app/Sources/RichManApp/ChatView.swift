@@ -32,6 +32,8 @@ struct ChatView: View {
     /// False once the newest bubble scrolls out of view; drives the
     /// Signal-style “jump to latest” arrow.
     @State private var atBottom = true
+    @State private var bottomY: CGFloat = .greatestFiniteMagnitude
+    @State private var viewportBottom: CGFloat = 0
     @State private var confirmRemove = false
     @State private var showPhotos = false
     @State private var showFiles = false
@@ -78,8 +80,15 @@ struct ChatView: View {
                         }
                         Color.clear
                             .frame(height: 1)
-                            .onAppear { atBottom = true }
-                            .onDisappear { atBottom = false }
+                            .id("bottom")
+                            .background(
+                                GeometryReader { g in
+                                    Color.clear.preference(
+                                        key: ChatBottomYKey.self,
+                                        value: g.frame(in: .global).maxY
+                                    )
+                                }
+                            )
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
@@ -88,14 +97,26 @@ struct ChatView: View {
                         value: store.isTyping(contact.id)
                     )
                 }
+                .background(
+                    GeometryReader { g in
+                        Color.clear.preference(
+                            key: ChatViewportBottomKey.self,
+                            value: g.frame(in: .global).maxY
+                        )
+                    }
+                )
+                .onPreferenceChange(ChatBottomYKey.self) { y in
+                    bottomY = y
+                    atBottom = bottomY <= viewportBottom + 28
+                }
+                .onPreferenceChange(ChatViewportBottomKey.self) { y in
+                    viewportBottom = y
+                    atBottom = bottomY <= viewportBottom + 28
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         Button {
-                            if let last = messages.last {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(last.id, anchor: .bottom)
-                                }
-                            }
+                            scrollToLatest(proxy)
                         } label: {
                             Image(systemName: "arrow.down")
                                 .font(.system(size: 14, weight: .semibold))
@@ -131,23 +152,25 @@ struct ChatView: View {
                     }
                 }
                 .onChange(of: messages.count) { _ in
-                    if let last = messages.last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    scrollToLatest(proxy)
+                }
+                .onChange(of: composerFocused) { focused in
+                    guard focused else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        scrollToLatest(proxy)
                     }
                 }
                 .onChange(of: store.isTyping(contact.id)) { typing in
                     withAnimation(.easeOut(duration: 0.2)) {
                         if typing {
                             proxy.scrollTo("typing", anchor: .bottom)
-                        } else if let last = messages.last {
-                            proxy.scrollTo(last.id, anchor: .bottom)
+                        } else {
+                            scrollToLatest(proxy)
                         }
                     }
                 }
                 .onAppear {
-                    if let last = messages.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
+                    scrollToLatest(proxy, animated: false)
                 }
                 .onChange(of: scrollTarget) { target in
                     guard let target else { return }
@@ -386,6 +409,20 @@ struct ChatView: View {
     }
 
     @ViewBuilder
+    /// The bottom sentinel sits after the last bubble (and typing row), so
+    /// scrolling to it always reveals the true bottom, even when a bubble is
+    /// taller than the viewport or the keyboard is appearing.
+    private func scrollToLatest(
+        _ proxy: ScrollViewProxy, animated: Bool = true
+    ) {
+        let work = { proxy.scrollTo("bottom", anchor: .bottom) }
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) { work() }
+        } else {
+            work()
+        }
+    }
+
     private func chatRow(_ message: ChatMessage, index: Int) -> some View {
         if index == 0 ||
             !Calendar.current.isDate(
