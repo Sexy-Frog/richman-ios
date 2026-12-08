@@ -528,7 +528,7 @@ private struct ContactRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(contact.name).font(.body.weight(.semibold))
+                    Text(contact.name).font(.headline)
                     if contact.pinned == true {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9))
@@ -559,16 +559,18 @@ private struct ContactRow: View {
                         .foregroundStyle(RM.primary)
                 } else {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
+                        // Signal puts the receipt after the snippet, not
+                        // before it, and keeps it on the first line.
                         HStack(spacing: 4) {
-                            if let outgoing {
-                                statusIcon(outgoing)
-                            }
                             Text(contact.lastMessage.isEmpty
                                  ? PresenceUI.label(contact, at: context.date)
                                  : contact.lastMessage)
                                 .font(.subheadline)
                                 .foregroundStyle(RM.onSurfaceVariant)
                                 .lineLimit(1)
+                            if let outgoing {
+                                statusIcon(outgoing)
+                            }
                         }
                     }
                 }
@@ -578,7 +580,7 @@ private struct ContactRow: View {
                 if let date {
                     TimelineView(.periodic(from: .now, by: 20)) { context in
                         Text(TalkTime.label(date, now: context.date))
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.footnote)
                             .foregroundStyle(RM.onSurfaceVariant)
                     }
                 }

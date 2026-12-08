@@ -61,6 +61,9 @@ final class CallStore: ObservableObject {
     private var offerRetry: Task<Void, Never>?
     var onFastPolling: ((Bool, String?) -> Void)?
     var nameResolver: ((String) -> String?)?
+    /// The caller's own display name, embedded in the offer so a cold-start
+    /// CallKit screen never falls back to "着信".
+    var myDisplayName: (() -> String?)?
     /// Wired by AppServices: short-lived TURN credentials from the relay.
     var turnCredentials: (() async -> TurnCredentials?)?
     /// (peerId, active seconds, outgoing, missed) after a call ends.
@@ -198,7 +201,10 @@ final class CallStore: ObservableObject {
 
     func end() {
         if !callId.isEmpty {
-            send(CallSignal(t: MessageType.callEnd.rawValue, id: callId))
+            sendWithRetries(
+                CallSignal(t: MessageType.callEnd.rawValue, id: callId),
+                delays: [1_500_000_000, 3_500_000_000]
+            )
         }
         finish()
     }
@@ -224,6 +230,7 @@ final class CallStore: ObservableObject {
         } else {
             finish()
         }
+        CallKitManager.shared.reportEndedIfNeeded()
     }
 
     func setMutedFromSystem(_ value: Bool) {
@@ -507,9 +514,11 @@ final class CallStore: ObservableObject {
         }
     }
 
-    private var rtcAllowed: Bool {
-        !(UserDefaults.standard.object(forKey: "rm.useTor") as? Bool ?? false)
-    }
+    /// WebRTC media is temporarily disabled. The one-sided fallback could
+    /// leave the caller on RTC and the callee on relay audio (or the reverse),
+    /// which is silence. Calls use the relay audio path until both sides can
+    /// switch together.
+    private var rtcAllowed: Bool { false }
 
     private func beginRTCOrRelayOffer() {
         guard rtcAllowed else {
@@ -549,7 +558,8 @@ final class CallStore: ObservableObject {
                           self.phase == .calling else { return }
                     let usable = sdp?.contains("candidate:") == true
                     let offer = CallSignal(
-                        t: MessageType.callOffer.rawValue, id: id, sr: 48_000,
+                        t: MessageType.callOffer.rawValue, id: id,
+                        n: self.myDisplayName?(), sr: 48_000,
                         codec: CallCodec.opus.rawValue,
                         rtc: usable ? 1 : nil, sdp: usable ? sdp : nil
                     )
@@ -562,8 +572,8 @@ final class CallStore: ObservableObject {
 
     private func sendRelayOffer() {
         let offer = CallSignal(
-            t: MessageType.callOffer.rawValue, id: callId, sr: 48_000,
-            codec: CallCodec.opus.rawValue
+            t: MessageType.callOffer.rawValue, id: callId,
+            n: myDisplayName?(), sr: 48_000, codec: CallCodec.opus.rawValue
         )
         send(offer)
         scheduleOfferRetries(offer)

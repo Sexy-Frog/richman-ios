@@ -83,6 +83,9 @@ final class AppServices {
         calls.turnCredentials = { [weak store] in
             await store?.turnCredentials()
         }
+        calls.myDisplayName = { [weak store] in
+            store?.displayName
+        }
         calls.onCallFinished = { [weak self] in
             CallKitManager.shared.callEnded()
             // The call kept the receive loop alive in the background; stop it

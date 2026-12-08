@@ -17,6 +17,9 @@ final class CallKitManager: NSObject {
     static let shared = CallKitManager()
 
     private var provider: CXProvider?
+    /// True once iOS accepted a reportNewIncomingCall for callUUID, even if
+    /// the app-level active flag has since been cleared.
+    private var reportedCall = false
     private var registry: PKPushRegistry?
     private var callUUID = UUID()
     private var activeSystemCall = false
@@ -75,6 +78,7 @@ final class CallKitManager: NSObject {
     func answerFromApp() {
         guard activeSystemCall else { return }
         activeSystemCall = false
+        reportedCall = false
         pendingBox = nil
         handoffFromApp = true
         AppServices.shared.calls?.setUsesSystemUI(false)
@@ -88,11 +92,23 @@ final class CallKitManager: NSObject {
         }
     }
 
+    /// Report the system call as ended even if the active flag was already
+    /// cleared (in-app hangup racing CallKit).
+    func reportEndedIfNeeded() {
+        guard reportedCall else { return }
+        reportedCall = false
+        activeSystemCall = false
+        provider?.reportCall(
+            with: callUUID, endedAt: Date(), reason: .remoteEnded
+        )
+    }
+
     /// Called by CallStore after the call is torn down.
     func callEnded() {
         generation += 1
         AppServices.shared.calls?.setUsesSystemUI(false)
-        guard activeSystemCall else { return }
+        guard reportedCall else { return }
+        reportedCall = false
         activeSystemCall = false
         pendingBox = nil
         provider?.reportCall(
@@ -158,10 +174,12 @@ final class CallKitManager: NSObject {
             if error != nil {
                 DispatchQueue.main.async {
                     self.activeSystemCall = false
+                    self.reportedCall = false
                     calls.setUsesSystemUI(false)
                 }
                 return
             }
+            self.reportedCall = true
             // Fetch the encrypted offer so the caller name and signalling are
             // available before the user answers.
             Task { @MainActor in
@@ -229,6 +247,7 @@ extension CallKitManager: CXProviderDelegate {
     func providerDidReset(_ provider: CXProvider) {
         if handoffFromApp { handoffFromApp = false; return }
         activeSystemCall = false
+        reportedCall = false
         AppServices.shared.calls?.setUsesSystemUI(false)
         AppServices.shared.calls?.endFromSystem()
     }
@@ -291,7 +310,7 @@ extension CallKitManager: CXProviderDelegate {
         try? audioSession.setCategory(
             .playAndRecord,
             mode: .voiceChat,
-            options: [.allowBluetooth]
+            options: [.allowBluetoothHFP]
         )
         WebRTCCall.audioSessionActivated(audioSession)
         AppServices.shared.calls?.refreshAudioRoute()
