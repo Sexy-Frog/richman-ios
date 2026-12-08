@@ -1145,9 +1145,9 @@ private struct MessageBubble: View {
     @ViewBuilder
     private var deliveryMark: some View {
         if message.delivery == .sent, message.relayAcceptedAt == nil {
-            Image(systemName: "clock")
-                .font(.system(size: 10))
-                .foregroundStyle(stampColor)
+            Image(uiImage: ReadReceiptGlyph.image(
+                .clock, tint: UIColor(stampColor), size: 11
+            ))
         } else if message.delivery == .sent {
             Image(uiImage: ReadReceiptGlyph.image(
                 .sent, tint: UIColor(stampColor), size: 11
@@ -1169,15 +1169,15 @@ private struct MessageBubble: View {
     /// the bottom-right corner of the bubble.
     private var footerRow: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
-        HStack(spacing: 3) {
+        HStack(alignment: .center, spacing: 3) {
             Text(ChatTime.shortLabel(message.ts, now: context.date))
                 .font(.footnote)
                 .foregroundStyle(stampColor)
             if timerOn {
-                Image(systemName: "clock")
-                    .font(.footnote)
-                    .foregroundStyle(stampColor)
-                    .accessibilityLabel("消えるメッセージ")
+                Image(uiImage: ReadReceiptGlyph.image(
+                    .clock, tint: UIColor(stampColor), size: 11
+                ))
+                .accessibilityLabel("消えるメッセージ")
             }
             if message.mine { deliveryMark }
         }
@@ -1258,9 +1258,9 @@ private struct MessageBubble: View {
     private var inlineStatus: Text {
         let size: CGFloat = 10
         if message.delivery == .sent, message.relayAcceptedAt == nil {
-            return Text(Image(systemName: "clock"))
-                .font(.system(size: size))
-                .foregroundColor(stampColor)
+            return Text(Image(uiImage: ReadReceiptGlyph.image(
+                .clock, tint: UIColor(stampColor), size: 10
+            )))
         }
         if message.delivery == .sent {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
@@ -1288,9 +1288,9 @@ private struct MessageBubble: View {
             .foregroundColor(stampColor)
         if timerOn {
             text = text + Text(" ")
-            text = text + Text(Image(systemName: "clock"))
-                .font(.system(size: 10))
-                .foregroundColor(stampColor)
+            text = text + Text(Image(uiImage: ReadReceiptGlyph.image(
+                .clock, tint: UIColor(stampColor), size: 10
+            )))
         }
         if message.mine {
             text = text + Text(" ")

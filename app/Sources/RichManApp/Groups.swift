@@ -746,8 +746,9 @@ private struct GroupBubble: View {
     private var deliveryMark: some View {
         Group {
             if message.delivery == .sent, message.relayAcceptedAt == nil {
-                Image(systemName: "clock")
-                    .font(.system(size: 11))
+                Image(uiImage: ReadReceiptGlyph.image(
+                    .clock, tint: UIColor(stampColor), size: 11
+                ))
             } else if message.delivery == .sent {
                 Image(uiImage: ReadReceiptGlyph.image(
                     .sent, tint: UIColor(stampColor), size: 11
@@ -814,24 +815,24 @@ private struct GroupBubble: View {
     private var inlineStatus: Text {
         let size: CGFloat = 10
         if message.delivery == .sent, message.relayAcceptedAt == nil {
-            return Text(Image(systemName: "clock"))
-                .font(.system(size: size))
-                .foregroundColor(stampColor)
+            return Text(Image(uiImage: ReadReceiptGlyph.image(
+                .clock, tint: UIColor(stampColor), size: size
+            )))
         }
         if message.delivery == .sent {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
-                .sent, tint: UIColor(stampColor), size: 13
+                .sent, tint: UIColor(stampColor), size: 10
             )))
         }
         if message.delivery == .read {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
                 .read,
                 tint: message.mine ? UIColor.white : UIColor(stampColor),
-                size: 13
+                size: 10
             )))
         }
         return Text(Image(uiImage: ReadReceiptGlyph.image(
-            .delivered, tint: UIColor(stampColor), size: 13
+            .delivered, tint: UIColor(stampColor), size: 10
         )))
     }
 
@@ -843,9 +844,9 @@ private struct GroupBubble: View {
             .foregroundColor(stampColor)
         if timerOn {
             text = text + Text(" ")
-            text = text + Text(Image(systemName: "clock"))
-                .font(.system(size: 10))
-                .foregroundColor(stampColor)
+            text = text + Text(Image(uiImage: ReadReceiptGlyph.image(
+                .clock, tint: UIColor(stampColor), size: 10
+            )))
         }
         if message.mine {
             text = text + Text(" ")

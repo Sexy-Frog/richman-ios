@@ -479,9 +479,9 @@ private struct ContactRow: View {
     @ViewBuilder
     private func statusIcon(_ message: ChatMessage) -> some View {
         if message.delivery == .sent, message.relayAcceptedAt == nil {
-            Image(systemName: "clock")
-                .font(.system(size: 10))
-                .foregroundStyle(RM.onSurfaceVariant)
+            Image(uiImage: ReadReceiptGlyph.image(
+                .clock, tint: UIColor(RM.onSurfaceVariant), size: 13
+            ))
         } else if message.delivery == .sent {
             Image(uiImage: ReadReceiptGlyph.image(
                 .sent, tint: UIColor(RM.onSurfaceVariant), size: 13

@@ -42,18 +42,20 @@ enum BubbleStyle {
 /// is left-aligned and the final row (time + status) hugs the right edge. A
 /// plain VStack would either widen every short bubble to the 300 pt cap or
 /// centre the text, so the two alignments are handled explicitly.
-/// Signal's three receipt assets, measured from the shipped PDFs:
+/// Signal's receipt assets, measured from the shipped PDFs:
 ///   sent       one outlined circle with a check (48x48)
 ///   delivered  two overlapping outlined circles, each with a check (72x48)
 ///   read       the same two circles filled, checks punched out (72x48)
+///   clock      the disappearing-message timer, drawn on the same grid so it
+///              sits on exactly the same line as the receipts (48x48)
 enum ReadReceiptGlyph {
-    enum Variant { case sent, delivered, read }
+    enum Variant { case sent, delivered, read, clock }
 
     static func image(
         _ variant: Variant, tint: UIColor, size: CGFloat = 16
     ) -> UIImage {
         let height = size
-        let isDouble = variant != .sent
+        let isDouble = variant == .delivered || variant == .read
         let width = isDouble ? height * 1.5 : height
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = UIScreen.main.scale
@@ -116,6 +118,31 @@ enum ReadReceiptGlyph {
                     tint.setStroke()
                     check.stroke()
                 }
+            }
+
+            if variant == .clock {
+                // Same circle, stroke and optical centre as a receipt, with
+                // hands instead of a check.
+                let center = CGPoint(x: width / 2, y: height / 2)
+                let circle = UIBezierPath(ovalIn: circleRect(center))
+                circle.lineWidth = stroke
+                tint.setStroke()
+                circle.stroke()
+
+                let radius = diameter / 2
+                let hands = UIBezierPath()
+                hands.move(to: center)
+                hands.addLine(to: CGPoint(
+                    x: center.x, y: center.y - radius * 0.58
+                ))
+                hands.move(to: center)
+                hands.addLine(to: CGPoint(
+                    x: center.x + radius * 0.44, y: center.y
+                ))
+                hands.lineWidth = stroke
+                hands.lineCapStyle = .round
+                hands.stroke()
+                return
             }
 
             if let back = centers.first, centers.count == 2 {

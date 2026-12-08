@@ -46,6 +46,9 @@ enum DemoData {
             ),
             message("a4", "ありがとう", mine: true, minutesAgo: 40, delivery: .delivered),
             message("a5", "写真も送っておくね", minutesAgo: 12),
+            // Pending send: draws the clock receipt.
+            message("a7", "これ届いてる？", mine: true, minutesAgo: 1,
+                    delivery: .sent),
         ]
         if let demoImage = MediaStore.demoImage() {
             aliceMessages.append(
@@ -67,6 +70,10 @@ enum DemoData {
             contacts: [alice, bob],
             messages: [alice.id: aliceMessages, bob.id: bobMessages]
         )
+
+        // Disappearing messages on, so the timer clock renders next to the
+        // timestamp exactly like the screenshots we compare against.
+        store.setTTL(86_400, for: alice.id)
 
         let group = ChatGroup(id: "demo-group", name: "週末の予定", memberIds: [alice.id, bob.id])
         let groupMessages = [
