@@ -63,7 +63,7 @@ enum ReadReceiptGlyph {
         )
         return renderer.image { context in
             let ctx = context.cgContext
-            let stroke = height * 0.085
+            let stroke = height * 0.072
             let diameter = height - stroke
             let firstX = stroke / 2 + diameter / 2
             let centers: [CGPoint] = isDouble

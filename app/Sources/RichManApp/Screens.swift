@@ -484,15 +484,15 @@ private struct ContactRow: View {
                 .foregroundStyle(RM.onSurfaceVariant)
         } else if message.delivery == .sent {
             Image(uiImage: ReadReceiptGlyph.image(
-                .sent, tint: UIColor(RM.onSurfaceVariant), size: 15
+                .sent, tint: UIColor(RM.onSurfaceVariant), size: 13
             ))
         } else if message.delivery == .read {
             Image(uiImage: ReadReceiptGlyph.image(
-                .read, tint: UIColor(RM.onSurfaceVariant), size: 15
+                .read, tint: UIColor(RM.onSurfaceVariant), size: 13
             ))
         } else {
             Image(uiImage: ReadReceiptGlyph.image(
-                .delivered, tint: UIColor(RM.onSurfaceVariant), size: 15
+                .delivered, tint: UIColor(RM.onSurfaceVariant), size: 13
             ))
         }
     }

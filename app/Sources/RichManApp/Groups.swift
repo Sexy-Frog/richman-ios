@@ -750,17 +750,17 @@ private struct GroupBubble: View {
                     .font(.system(size: 11))
             } else if message.delivery == .sent {
                 Image(uiImage: ReadReceiptGlyph.image(
-                    .sent, tint: UIColor(stampColor), size: 13
+                    .sent, tint: UIColor(stampColor), size: 11
                 ))
             } else if message.delivery == .read {
                 Image(uiImage: ReadReceiptGlyph.image(
                     .read,
                     tint: message.mine ? UIColor.white : UIColor(stampColor),
-                    size: 13
+                    size: 11
                 ))
             } else {
                 Image(uiImage: ReadReceiptGlyph.image(
-                    .delivered, tint: UIColor(stampColor), size: 13
+                    .delivered, tint: UIColor(stampColor), size: 11
                 ))
             }
         }
