@@ -489,8 +489,8 @@ private struct ContactRow: View {
         } else if message.delivery == .read {
             Image(uiImage: ReadReceiptGlyph.image(
                 tint: UIColor(RM.onSurfaceVariant),
-                checks: UIColor(RM.surface),
-                size: 14
+                checks: UIColor(RM.background),
+                size: 15
             ))
         } else {
             HStack(spacing: -2) {
@@ -561,17 +561,12 @@ private struct ContactRow: View {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         // Signal puts the receipt after the snippet, not
                         // before it, and keeps it on the first line.
-                        HStack(spacing: 4) {
-                            Text(contact.lastMessage.isEmpty
-                                 ? PresenceUI.label(contact, at: context.date)
-                                 : contact.lastMessage)
-                                .font(.subheadline)
-                                .foregroundStyle(RM.onSurfaceVariant)
-                                .lineLimit(1)
-                            if let outgoing {
-                                statusIcon(outgoing)
-                            }
-                        }
+                        Text(contact.lastMessage.isEmpty
+                             ? PresenceUI.label(contact, at: context.date)
+                             : contact.lastMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(RM.onSurfaceVariant)
+                            .lineLimit(1)
                     }
                 }
             }
@@ -583,6 +578,11 @@ private struct ContactRow: View {
                             .font(.footnote)
                             .foregroundStyle(RM.onSurfaceVariant)
                     }
+                }
+                // Signal places the receipt under the timestamp on the right,
+                // and hides it while an unread badge occupies the column.
+                if let outgoing, contact.unread == 0 {
+                    statusIcon(outgoing)
                 }
                 HStack(spacing: 4) {
                     if muted {

@@ -69,8 +69,11 @@ enum ReadReceiptGlyph {
                 return
             }
             let y = (size - symbol.size.height) / 2
-            symbol.draw(at: CGPoint(x: size * 0.16, y: y))
-            symbol.draw(at: CGPoint(x: size * 0.50, y: y))
+            // Two checks overlapping, the second shifted right by about half
+            // a glyph, exactly like Signal's message_status_read asset.
+            symbol.draw(at: CGPoint(x: size * 0.14, y: y))
+            symbol.draw(at: CGPoint(x: size * 0.14 + symbol.size.width * 0.55,
+                                     y: y))
         }
     }
 }
