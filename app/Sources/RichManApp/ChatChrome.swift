@@ -42,38 +42,74 @@ enum BubbleStyle {
 /// is left-aligned and the final row (time + status) hugs the right edge. A
 /// plain VStack would either widen every short bubble to the 300 pt cap or
 /// centre the text, so the two alignments are handled explicitly.
-/// Signal's `message_status_read` asset: a filled circle containing two
-/// checks. Rendered at runtime so the same glyph can be used inline in a Text
-/// (last line of a bubble) and in the footer row.
+/// Signal's three receipt assets, measured from the shipped PDFs:
+///   sent       one outlined circle with a check (48x48)
+///   delivered  two overlapping outlined circles, each with a check (72x48)
+///   read       the same two circles filled, checks punched out (72x48)
 enum ReadReceiptGlyph {
+    enum Variant { case sent, delivered, read }
+
     static func image(
-        tint: UIColor, checks: UIColor, size: CGFloat = 16
+        _ variant: Variant, tint: UIColor, size: CGFloat = 16
     ) -> UIImage {
+        let height = size
+        let isDouble = variant != .sent
+        let width = isDouble ? height * 1.5 : height
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = UIScreen.main.scale
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(
-            size: CGSize(width: size, height: size), format: format
+            size: CGSize(width: width, height: height), format: format
         )
-        return renderer.image { _ in
-            tint.setFill()
-            UIBezierPath(
-                ovalIn: CGRect(x: 0, y: 0, width: size, height: size)
-            ).fill()
-            let config = UIImage.SymbolConfiguration(
-                pointSize: size * 0.46, weight: .bold
-            )
-            guard let symbol = UIImage(
-                systemName: "checkmark", withConfiguration: config
-            )?.withTintColor(checks, renderingMode: .alwaysOriginal) else {
-                return
+        return renderer.image { context in
+            let ctx = context.cgContext
+            let stroke = height * 0.085
+            let diameter = height - stroke
+            let firstX = stroke / 2 + diameter / 2
+            let centers: [CGPoint] = isDouble
+                ? [CGPoint(x: firstX, y: height / 2),
+                   CGPoint(x: firstX + diameter / 2, y: height / 2)]
+                : [CGPoint(x: width / 2, y: height / 2)]
+            for center in centers {
+                let rect = CGRect(
+                    x: center.x - diameter / 2, y: center.y - diameter / 2,
+                    width: diameter, height: diameter
+                )
+                let circle = UIBezierPath(ovalIn: rect)
+                circle.lineWidth = stroke
+                if variant == .read {
+                    tint.setFill()
+                    circle.fill()
+                } else {
+                    tint.setStroke()
+                    circle.stroke()
+                }
+
+                let d = diameter
+                let check = UIBezierPath()
+                check.move(to: CGPoint(
+                    x: center.x - d * 0.24, y: center.y + d * 0.04
+                ))
+                check.addLine(to: CGPoint(
+                    x: center.x - d * 0.06, y: center.y + d * 0.20
+                ))
+                check.addLine(to: CGPoint(
+                    x: center.x + d * 0.28, y: center.y - d * 0.24
+                ))
+                check.lineWidth = stroke
+                check.lineCapStyle = .round
+                check.lineJoinStyle = .round
+                if variant == .read {
+                    // Checks are transparent holes, like the asset.
+                    ctx.setBlendMode(.clear)
+                    UIColor.black.setStroke()
+                    check.stroke()
+                    ctx.setBlendMode(.normal)
+                } else {
+                    tint.setStroke()
+                    check.stroke()
+                }
             }
-            let y = (size - symbol.size.height) / 2
-            // Two checks overlapping, the second shifted right by about half
-            // a glyph, exactly like Signal's message_status_read asset.
-            symbol.draw(at: CGPoint(x: size * 0.14, y: y))
-            symbol.draw(at: CGPoint(x: size * 0.14 + symbol.size.width * 0.55,
-                                     y: y))
         }
     }
 }

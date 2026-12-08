@@ -1149,22 +1149,17 @@ private struct MessageBubble: View {
                 .font(.system(size: 10))
                 .foregroundStyle(stampColor)
         } else if message.delivery == .sent {
-            Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(stampColor)
+            Image(uiImage: ReadReceiptGlyph.image(
+                .sent, tint: UIColor(stampColor), size: 15
+            ))
         } else if message.delivery == .read {
             Image(uiImage: ReadReceiptGlyph.image(
-                tint: UIColor(stampColor),
-                checks: UIColor(BubbleStyle.color(mine: true)),
-                size: 16
+                .read, tint: UIColor(stampColor), size: 15
             ))
         } else {
-            HStack(spacing: -3) {
-                Image(systemName: "checkmark")
-                Image(systemName: "checkmark")
-            }
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(stampColor)
+            Image(uiImage: ReadReceiptGlyph.image(
+                .delivered, tint: UIColor(stampColor), size: 15
+            ))
         }
     }
 
@@ -1266,22 +1261,18 @@ private struct MessageBubble: View {
                 .foregroundColor(stampColor)
         }
         if message.delivery == .sent {
-            return Text(Image(systemName: "checkmark"))
-                .font(.system(size: size, weight: .semibold))
-                .foregroundColor(stampColor)
+            return Text(Image(uiImage: ReadReceiptGlyph.image(
+                .sent, tint: UIColor(stampColor), size: 13
+            )))
         }
         if message.delivery == .read {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
-                tint: UIColor(stampColor),
-                checks: UIColor(BubbleStyle.color(mine: true)),
-                size: 14
+                .read, tint: UIColor(stampColor), size: 13
             )))
-            .font(.system(size: size))
         }
-        let one = Text(Image(systemName: "checkmark"))
-            .font(.system(size: size, weight: .semibold))
-            .foregroundColor(stampColor)
-        return one + one
+        return Text(Image(uiImage: ReadReceiptGlyph.image(
+            .delivered, tint: UIColor(stampColor), size: 13
+        )))
     }
 
     /// Body text with the Signal footer on its last line.

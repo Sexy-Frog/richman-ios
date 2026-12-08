@@ -483,22 +483,17 @@ private struct ContactRow: View {
                 .font(.system(size: 10))
                 .foregroundStyle(RM.onSurfaceVariant)
         } else if message.delivery == .sent {
-            Image(systemName: "checkmark")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(RM.onSurfaceVariant)
+            Image(uiImage: ReadReceiptGlyph.image(
+                .sent, tint: UIColor(RM.onSurfaceVariant), size: 15
+            ))
         } else if message.delivery == .read {
             Image(uiImage: ReadReceiptGlyph.image(
-                tint: UIColor(RM.onSurfaceVariant),
-                checks: UIColor(RM.background),
-                size: 15
+                .read, tint: UIColor(RM.onSurfaceVariant), size: 15
             ))
         } else {
-            HStack(spacing: -2) {
-                Image(systemName: "checkmark")
-                Image(systemName: "checkmark")
-            }
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(RM.onSurfaceVariant)
+            Image(uiImage: ReadReceiptGlyph.image(
+                .delivered, tint: UIColor(RM.onSurfaceVariant), size: 15
+            ))
         }
     }
 
