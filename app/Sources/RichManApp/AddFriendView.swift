@@ -22,6 +22,7 @@ struct AddFriendView: View {
     @State private var showScanner = false
     @State private var pickedItem: PhotosPickerItem?
     @State private var mode = 0
+    @State private var cameraDenied = false
     @State private var busy = false
     @State private var generating = true
     @State private var info: String?
@@ -39,42 +40,47 @@ struct AddFriendView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    Picker("", selection: $mode) {
-                        Text("コード").tag(0)
-                        Text("スキャン").tag(1)
-                    }
-                    .pickerStyle(.segmented)
+            ZStack {
+                if mode == 1 {
+                    scanView
+                } else {
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            Picker("", selection: $mode) {
+                                Text("コード").tag(0)
+                                Text("スキャン").tag(1)
+                            }
+                            .pickerStyle(.segmented)
 
-                    if mode == 0 {
-                        qrCard
-                        actions
-                        resetButton
-                        myIdRow
-                    } else {
-                        scanPanel
+                            qrCard
+                            actions
+                            resetButton
+                            myIdRow
+                            if let info {
+                                Text(info)
+                                    .font(.caption)
+                                    .foregroundStyle(RM.primary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            if let error {
+                                Text(error)
+                                    .font(.caption)
+                                    .foregroundStyle(RM.error)
+                                    .multilineTextAlignment(.center)
+                            }
+                            Text("QRコードを読み取るか、保存した画像から追加できます。信頼できる相手にだけ共有してください。")
+                                .font(.caption2)
+                                .foregroundStyle(RM.onSurfaceVariant)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(20)
                     }
-                    if let info {
-                        Text(info)
-                            .font(.caption)
-                            .foregroundStyle(RM.primary)
-                            .multilineTextAlignment(.center)
-                    }
-                    if let error {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(RM.error)
-                            .multilineTextAlignment(.center)
-                    }
-                    Text("QRコードを読み取るか、保存した画像から追加できます。信頼できる相手にだけ共有してください。")
-                        .font(.caption2)
-                        .foregroundStyle(RM.onSurfaceVariant)
-                        .multilineTextAlignment(.center)
+                    .background(RM.background)
                 }
-                .padding(20)
             }
-            .background(RM.background)
+            .toolbar(
+                mode == 1 ? .hidden : .visible, for: .navigationBar
+            )
             .navigationTitle("友だちを追加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -332,27 +338,92 @@ struct AddFriendView: View {
         .disabled(busy || generating)
     }
 
-    private var scanPanel: some View {
-        VStack(spacing: 14) {
-            Text("相手のQRコードを読み取ります")
-                .font(.subheadline)
-                .foregroundStyle(RM.onSurfaceVariant)
-            Button { startScan() } label: {
-                Label("カメラでスキャン", systemImage: "qrcode.viewfinder")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+    private var scanView: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if cameraDenied {
+                VStack(spacing: 10) {
+                    Image(systemName: "video.slash")
+                        .font(.largeTitle)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text("カメラが許可されていません。設定アプリで許可するか、画像から読み取ってください。")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 40)
+                }
+            } else {
+                QRScannerView { code in
+                    scanned = code
+                    Task { await add() }
+                }
+                .ignoresSafeArea()
             }
-            .buttonStyle(.borderedProminent)
-            PhotosPicker(selection: $pickedItem, matching: .images) {
-                Label("画像から読み取る", systemImage: "photo.on.rectangle")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Picker("", selection: $mode) {
+                        Text("コード").tag(0)
+                        Text("スキャン").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 300)
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 46, height: 46)
+                            .background(Color.white.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                Text("相手の端末の QR コードをスキャンしてください。")
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .padding(.top, 16)
+
+                Spacer()
+
+                ViewfinderCorners()
+                    .stroke(
+                        Color.white,
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round)
+                    )
+                    .frame(width: 262, height: 262)
+
+                Spacer()
+
+                PhotosPicker(selection: $pickedItem, matching: .images) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 58, height: 58)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                }
+                .padding(.bottom, 34)
             }
-            .buttonStyle(.bordered)
         }
-        .padding(20)
-        .background(RM.surface, in: RoundedRectangle(cornerRadius: 20))
+        .onAppear(perform: requestCameraIfNeeded)
+    }
+
+    private func requestCameraIfNeeded() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            cameraDenied = false
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async { cameraDenied = !granted }
+            }
+        default:
+            cameraDenied = true
+        }
     }
 
     private func makeInvite(regenerate: Bool = false) async {
@@ -538,5 +609,31 @@ struct AddFriendView: View {
         case .expired:
             return "QRコードの有効期限が切れています（15分）。新しいQRを読み取ってください。"
         }
+    }
+}
+
+
+/// Four rounded L brackets, like Signal's scanner overlay.
+struct ViewfinderCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let length = min(rect.width, rect.height) * 0.24
+        let radius: CGFloat = 16
+
+        func corner(_ x: CGFloat, _ y: CGFloat, _ dx: CGFloat, _ dy: CGFloat) {
+            path.move(to: CGPoint(x: x, y: y + dy * length))
+            path.addLine(to: CGPoint(x: x, y: y + dy * radius))
+            path.addQuadCurve(
+                to: CGPoint(x: x + dx * radius, y: y),
+                control: CGPoint(x: x, y: y)
+            )
+            path.addLine(to: CGPoint(x: x + dx * length, y: y))
+        }
+
+        corner(rect.minX, rect.minY, 1, 1)
+        corner(rect.maxX, rect.minY, -1, 1)
+        corner(rect.minX, rect.maxY, 1, -1)
+        corner(rect.maxX, rect.maxY, -1, -1)
+        return path
     }
 }
