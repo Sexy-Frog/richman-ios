@@ -61,6 +61,8 @@ final class CallStore: ObservableObject {
     private var offerRetry: Task<Void, Never>?
     var onFastPolling: ((Bool, String?) -> Void)?
     var nameResolver: ((String) -> String?)?
+    /// Wired by AppServices: short-lived TURN credentials from the relay.
+    var turnCredentials: (() async -> TurnCredentials?)?
     /// (peerId, active seconds, outgoing, missed) after a call ends.
     var onCallEnded: ((String, Int, Bool, Bool) -> Void)?
     /// Called after the call is fully torn down (reports the end to CallKit).
@@ -286,16 +288,30 @@ final class CallStore: ObservableObject {
             }
             if signal.rtc == 1, rtcAllowed, let sdp = signal.sdp,
                !sdp.isEmpty {
-                let rtc = WebRTCCall()
-                rtc.onConnected = { [weak self] in
-                    Task { @MainActor in self?.rtcConnected() }
-                }
-                rtc.onFailed = { [weak self] in
-                    Task { @MainActor in self?.rtcFailed() }
-                }
-                rtcCall = rtc
-                rtc.makeAnswer(offerSdp: sdp) { [weak self] answer in
-                    Task { @MainActor in self?.pendingAnswerSdp = answer }
+                let id = callId
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let credentials = await self.turnCredentials?()
+                    // phase is still .idle here; it becomes .incoming below.
+                    guard self.callId == id, self.phase == .idle else {
+                        return
+                    }
+                    let relayOnly = UserDefaults.standard.bool(
+                        forKey: "rm.relayCalls"
+                    )
+                    let rtc = WebRTCCall.configured(
+                        credentials: credentials, relayOnly: relayOnly
+                    )
+                    rtc.onConnected = { [weak self] in
+                        Task { @MainActor in self?.rtcConnected() }
+                    }
+                    rtc.onFailed = { [weak self] in
+                        Task { @MainActor in self?.rtcFailed() }
+                    }
+                    self.rtcCall = rtc
+                    rtc.makeAnswer(offerSdp: sdp) { [weak self] answer in
+                        Task { @MainActor in self?.pendingAnswerSdp = answer }
+                    }
                 }
             } else {
                 rtcCall?.close()
@@ -497,37 +513,60 @@ final class CallStore: ObservableObject {
 
     private func beginRTCOrRelayOffer() {
         guard rtcAllowed else {
-            let offer = CallSignal(
-                t: MessageType.callOffer.rawValue, id: callId, sr: 48_000,
-                codec: CallCodec.opus.rawValue
-            )
-            send(offer)
-            scheduleOfferRetries(offer)
+            sendRelayOffer()
             return
         }
-        let rtc = WebRTCCall()
-        rtc.onConnected = { [weak self] in
-            Task { @MainActor in self?.rtcConnected() }
-        }
-        rtc.onFailed = { [weak self] in
-            Task { @MainActor in self?.rtcFailed() }
-        }
-        rtcCall = rtc
         let id = callId
-        rtc.makeOffer { [weak self] sdp in
-            Task { @MainActor in
-                guard let self, self.callId == id,
-                      self.phase == .calling else { return }
-                let usable = sdp?.contains("candidate:") == true
-                let offer = CallSignal(
-                    t: MessageType.callOffer.rawValue, id: id, sr: 48_000,
-                    codec: CallCodec.opus.rawValue,
-                    rtc: usable ? 1 : nil, sdp: usable ? sdp : nil
-                )
-                self.send(offer)
-                self.scheduleOfferRetries(offer)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // Short-lived TURN credentials are fetched before the offer so the
+            // callee can answer with a matching relay allocation.
+            let credentials = await self.turnCredentials?()
+            guard self.callId == id, self.phase == .calling else { return }
+            let relayOnly = UserDefaults.standard.bool(
+                forKey: "rm.relayCalls"
+            )
+            if relayOnly && credentials == nil {
+                // Relay-only was requested but no TURN is available: keep the
+                // IP private and use the relay audio path instead of leaking
+                // host candidates.
+                self.sendRelayOffer()
+                return
+            }
+            let rtc = WebRTCCall.configured(
+                credentials: credentials, relayOnly: relayOnly
+            )
+            rtc.onConnected = { [weak self] in
+                Task { @MainActor in self?.rtcConnected() }
+            }
+            rtc.onFailed = { [weak self] in
+                Task { @MainActor in self?.rtcFailed() }
+            }
+            self.rtcCall = rtc
+            rtc.makeOffer { [weak self] sdp in
+                Task { @MainActor in
+                    guard let self, self.callId == id,
+                          self.phase == .calling else { return }
+                    let usable = sdp?.contains("candidate:") == true
+                    let offer = CallSignal(
+                        t: MessageType.callOffer.rawValue, id: id, sr: 48_000,
+                        codec: CallCodec.opus.rawValue,
+                        rtc: usable ? 1 : nil, sdp: usable ? sdp : nil
+                    )
+                    self.send(offer)
+                    self.scheduleOfferRetries(offer)
+                }
             }
         }
+    }
+
+    private func sendRelayOffer() {
+        let offer = CallSignal(
+            t: MessageType.callOffer.rawValue, id: callId, sr: 48_000,
+            codec: CallCodec.opus.rawValue
+        )
+        send(offer)
+        scheduleOfferRetries(offer)
     }
 
     private func scheduleRTCFallback() {

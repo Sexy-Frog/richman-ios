@@ -80,6 +80,9 @@ final class AppServices {
         calls.nameResolver = { [weak store] peer in
             store?.contact(peer)?.name
         }
+        calls.turnCredentials = { [weak store] in
+            await store?.turnCredentials()
+        }
         calls.onCallFinished = { [weak self] in
             CallKitManager.shared.callEnded()
             // The call kept the receive loop alive in the background; stop it

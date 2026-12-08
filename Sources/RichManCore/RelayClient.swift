@@ -10,6 +10,23 @@ public struct FetchedMessage: Equatable {
     }
 }
 
+/// TURN REST credentials issued by the relay for one call.
+public struct TurnCredentials: Sendable, Equatable {
+    public let urls: [String]
+    public let username: String
+    public let credential: String
+    public let ttl: Int
+
+    public init(
+        urls: [String], username: String, credential: String, ttl: Int
+    ) {
+        self.urls = urls
+        self.username = username
+        self.credential = credential
+        self.ttl = ttl
+    }
+}
+
 /// Typed client for the onion relay `/v1` API (docs/PROTOCOL.md §4).
 /// Transport-agnostic: all I/O goes through a `RelayTransport` (Tor in production).
 public final class RelayClient {
@@ -36,6 +53,34 @@ public final class RelayClient {
         let body = try jsonBody(["token": token])
         let resp = try await postRaw("v1/invite/fetch", body: body, contentType: Self.jsonType)
         return resp.body
+    }
+
+    /// Short-lived TURN credentials. The relay verifies a signature from the
+    /// identity key before issuing them, so the TURN secret never ships in the
+    /// app and a leaked binary cannot be used to relay traffic.
+    public func turnCredentials(
+        uid: String, ts: Int64, signature: Data
+    ) async throws -> TurnCredentials? {
+        let body = try jsonBody([
+            "uid": uid,
+            "ts": ts,
+            "sig": Base64URL.encode(signature),
+        ])
+        let resp = try await postRaw(
+            "v1/turn", body: body, contentType: Self.jsonType
+        )
+        let obj = try jsonObject(resp.body)
+        guard let urls = obj["urls"] as? [String], !urls.isEmpty,
+              let username = obj["username"] as? String,
+              let credential = obj["credential"] as? String else {
+            return nil
+        }
+        return TurnCredentials(
+            urls: urls,
+            username: username,
+            credential: credential,
+            ttl: obj["ttl"] as? Int ?? 600
+        )
     }
 
     /// Publish a reusable directory prekey bundle for "add by user ID".

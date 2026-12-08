@@ -3952,6 +3952,18 @@ final class ChatStore: ObservableObject {
 
     private var locationCheckinSent = false
 
+    /// Ask the relay for short-lived TURN credentials, signed with this
+    /// device's identity key. Nil means "use STUN only".
+    func turnCredentials() async -> TurnCredentials? {
+        guard let service = relayService() else { return nil }
+        let ts = Int64(Date().timeIntervalSince1970)
+        let message = Data("tenki-turn-v1\n\(myId)\n\(ts)".utf8)
+        guard let signature = try? signDirectory(message) else { return nil }
+        return try? await service.turnCredentials(
+            uid: myId, ts: ts, signature: signature
+        )
+    }
+
     func signDirectory(_ data: Data) throws -> Data {
         try crypto.signDirectory(data)
     }

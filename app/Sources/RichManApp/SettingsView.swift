@@ -414,6 +414,7 @@ private struct SecuritySettingsView: View {
     @AppStorage("rm.presence") private var sharePresence = false
     @AppStorage("rm.readReceipts") private var sendReadReceipts = true
     @AppStorage("rm.typing") private var sendTyping = true
+    @AppStorage("rm.relayCalls") private var relayCalls = false
 
     @State private var showPINChange = false
     @State private var showDuress = false
@@ -449,6 +450,12 @@ private struct SecuritySettingsView: View {
                 Toggle("入力中を表示", isOn: $sendTyping)
             } footer: {
                 Text("オフにすると相手に既読・入力中が表示されません。Signalと同じプライバシー設定です。")
+            }
+
+            Section {
+                Toggle("通話を常に中継", isOn: $relayCalls)
+            } footer: {
+                Text("オンにすると通話音声を必ずTURNサーバー経由にし、相手にIPアドレスを見せません。通話品質はやや下がります。")
             }
 
             Section {
@@ -878,7 +885,7 @@ private struct PrivacySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("TENKI は、電話番号・メールアドレスを登録せず、メッセージ・画像・ファイル・通話音声を端末間でエンドツーエンド暗号化します。通信は Tor を経由します。")
+                    Text("TENKI は、電話番号・メールアドレスを登録せず、メッセージ・画像・ファイル・通話音声を端末間でエンドツーエンド暗号化します。通信はリレーへ直接HTTPSで接続します。")
                     Group {
                         Text("収集する情報").font(.headline)
                         Text("・アカウント識別子: 端末内で生成する公開鍵。電話番号・メール・広告IDは収集しません。\n・メッセージと添付: 暗号化した中継サーバーが一時的に預かり、配信確認後に削除します。\n・位置情報: プライバシーゾーンを有効化すると位置情報の利用許可を求め、許可後に端末で位置情報を取得します。取得した位置はゾーン判定に使います。")

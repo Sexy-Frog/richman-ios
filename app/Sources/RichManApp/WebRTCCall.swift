@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import WebRTC
+import RichManCore
 
 /// WebRTC audio call (Opus/DTLS-SRTP/ICE) with a TURN relay, matching how
 /// Signal carries call media. Signaling (SDP) still travels over the existing
@@ -17,23 +18,37 @@ final class WebRTCCall: NSObject {
     var onConnected: (() -> Void)?
     var onFailed: (() -> Void)?
 
-    /// Public TURN/STUN on the relay host. Media is relayed when a direct path
-    /// is not possible; when it is, the peers connect directly.
-    private static let iceServers: [RTCIceServer] = [
-        RTCIceServer(urlStrings: ["stun:kelvins.works:3478"]),
-        RTCIceServer(
-            urlStrings: [
-                "turn:kelvins.works:3478?transport=udp",
-                "turn:kelvins.works:3478?transport=tcp",
-            ],
-            username: "tenki",
-            credential: "Kq7tR2wZ9pLm4xVn"
-        ),
-    ]
+    /// Per-call ICE servers. TURN credentials come from the relay with a
+    /// 10-minute lifetime; nothing long-lived ships in the binary.
+    private let iceServers: [RTCIceServer]
+    /// "Always relay calls": no host/srflx candidates, so the peer only sees
+    /// the TURN server address.
+    private let relayOnly: Bool
 
     private static let sslReady: Bool = { RTCInitializeSSL(); return true }()
 
-    override init() {
+    /// Build with relay-issued credentials, or STUN-only when issuance failed.
+    static func configured(
+        credentials: TurnCredentials?, relayOnly: Bool
+    ) -> WebRTCCall {
+        var servers: [RTCIceServer] = []
+        if let credentials {
+            servers.append(RTCIceServer(
+                urlStrings: credentials.urls,
+                username: credentials.username,
+                credential: credentials.credential
+            ))
+        } else {
+            servers.append(RTCIceServer(
+                urlStrings: ["stun:kelvins.works:3478"]
+            ))
+        }
+        return WebRTCCall(iceServers: servers, relayOnly: relayOnly)
+    }
+
+    init(iceServers: [RTCIceServer], relayOnly: Bool = false) {
+        self.iceServers = iceServers
+        self.relayOnly = relayOnly
         _ = Self.sslReady
         let encoder = RTCDefaultVideoEncoderFactory()
         let decoder = RTCDefaultVideoDecoderFactory()
@@ -70,12 +85,12 @@ final class WebRTCCall: NSObject {
     func prepare() {
         guard connection == nil else { return }
         let config = RTCConfiguration()
-        config.iceServers = Self.iceServers
+        config.iceServers = iceServers
         config.sdpSemantics = .unifiedPlan
         config.bundlePolicy = .maxBundle
         config.rtcpMuxPolicy = .require
         config.continualGatheringPolicy = .gatherContinually
-        config.iceTransportPolicy = .all
+        config.iceTransportPolicy = relayOnly ? .relay : .all
 
         let constraints = RTCMediaConstraints(
             mandatoryConstraints: nil, optionalConstraints: nil

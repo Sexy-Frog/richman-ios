@@ -77,6 +77,14 @@ actor RelayService {
         )
     }
 
+    func turnCredentials(
+        uid: String, ts: Int64, signature: Data
+    ) async throws -> TurnCredentials? {
+        try await client("turn").turnCredentials(
+            uid: uid, ts: ts, signature: signature
+        )
+    }
+
     /// Register the APNs or PushKit token for all receive mailboxes in one
     /// request. An empty list without `clear` is ignored by the relay; pass
     /// `clear` when the account is being reset.
