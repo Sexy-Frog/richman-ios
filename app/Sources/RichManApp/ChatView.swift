@@ -1154,7 +1154,9 @@ private struct MessageBubble: View {
             ))
         } else if message.delivery == .read {
             Image(uiImage: ReadReceiptGlyph.image(
-                .read, tint: UIColor(stampColor), size: 15
+                .read,
+                tint: message.mine ? UIColor.white : UIColor(stampColor),
+                size: 15
             ))
         } else {
             Image(uiImage: ReadReceiptGlyph.image(
@@ -1267,7 +1269,9 @@ private struct MessageBubble: View {
         }
         if message.delivery == .read {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
-                .read, tint: UIColor(stampColor), size: 13
+                .read,
+                tint: message.mine ? UIColor.white : UIColor(stampColor),
+                size: 13
             )))
         }
         return Text(Image(uiImage: ReadReceiptGlyph.image(

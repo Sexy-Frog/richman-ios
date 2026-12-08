@@ -70,12 +70,18 @@ enum ReadReceiptGlyph {
                 ? [CGPoint(x: firstX, y: height / 2),
                    CGPoint(x: firstX + diameter / 2, y: height / 2)]
                 : [CGPoint(x: width / 2, y: height / 2)]
-            for center in centers {
-                let rect = CGRect(
-                    x: center.x - diameter / 2, y: center.y - diameter / 2,
-                    width: diameter, height: diameter
+
+            func circleRect(_ center: CGPoint, grow: CGFloat = 0) -> CGRect {
+                CGRect(
+                    x: center.x - diameter / 2 - grow,
+                    y: center.y - diameter / 2 - grow,
+                    width: diameter + grow * 2,
+                    height: diameter + grow * 2
                 )
-                let circle = UIBezierPath(ovalIn: rect)
+            }
+
+            func drawCircle(_ center: CGPoint) {
+                let circle = UIBezierPath(ovalIn: circleRect(center))
                 circle.lineWidth = stroke
                 if variant == .read {
                     tint.setFill()
@@ -84,7 +90,9 @@ enum ReadReceiptGlyph {
                     tint.setStroke()
                     circle.stroke()
                 }
+            }
 
+            func drawCheck(_ center: CGPoint) {
                 let d = diameter
                 let check = UIBezierPath()
                 check.move(to: CGPoint(
@@ -100,7 +108,6 @@ enum ReadReceiptGlyph {
                 check.lineCapStyle = .round
                 check.lineJoinStyle = .round
                 if variant == .read {
-                    // Checks are transparent holes, like the asset.
                     ctx.setBlendMode(.clear)
                     UIColor.black.setStroke()
                     check.stroke()
@@ -109,6 +116,24 @@ enum ReadReceiptGlyph {
                     tint.setStroke()
                     check.stroke()
                 }
+            }
+
+            if let back = centers.first, centers.count == 2 {
+                // Back glyph.
+                drawCircle(back)
+                drawCheck(back)
+                // The front circle must occlude the back one: erase everything
+                // under the front's outer edge, then draw the front on top.
+                let front = centers[1]
+                ctx.setBlendMode(.clear)
+                UIColor.black.setFill()
+                UIBezierPath(ovalIn: circleRect(front, grow: stroke)).fill()
+                ctx.setBlendMode(.normal)
+                drawCircle(front)
+                drawCheck(front)
+            } else if let center = centers.first {
+                drawCircle(center)
+                drawCheck(center)
             }
         }
     }
