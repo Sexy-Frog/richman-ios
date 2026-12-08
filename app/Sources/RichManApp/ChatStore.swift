@@ -1228,9 +1228,7 @@ final class ChatStore: ObservableObject {
                       let plain = try? AES.GCM.open(
                           box, using: SymmetricKey(data: keyData)
                       ),
-                      let saved = MediaStore.saveFileData(
-                          plain, name: "avatar-\(opened.senderId).jpg"
-                      ) {
+                      let saved = MediaStore.saveImage(plain) {
                 if let old = contacts[index].avatarFile {
                     MediaStore.remove(old)
                 }
@@ -1466,7 +1464,10 @@ final class ChatStore: ObservableObject {
                 groups[index].desc = String(desc.prefix(200))
             }
             if let av = rename.av {
-                groups[index].avatarB64 = av.isEmpty ? nil : av
+                // The group owner is a peer like any other: never trust the
+                // base64 blob, re-encode it to a bounded 96 pt JPEG.
+                groups[index].avatarB64 = av.isEmpty
+                    ? nil : Self.sanitizedGroupAvatar(av)
             }
             scheduleSave()
 
@@ -2167,6 +2168,14 @@ final class ChatStore: ObservableObject {
         }
         scheduleSave()
         broadcastGroupMeta(gid)
+    }
+
+    private static func sanitizedGroupAvatar(_ encoded: String) -> String? {
+        guard let data = Data(base64Encoded: encoded),
+              let image = MediaStore.decodedImage(data, maxPixel: 128) else {
+            return nil
+        }
+        return groupAvatarBase64(image)
     }
 
     /// 96 pt JPEG (about 6-9 KB) stays inside one encrypted envelope.

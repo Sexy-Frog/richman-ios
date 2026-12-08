@@ -105,15 +105,28 @@ enum MediaStore {
         if let hit = imageCache.object(forKey: name as NSString) { return hit }
         let url = directory.appendingPathComponent(name)
         guard let raw = try? Data(contentsOf: url) else { return nil }
-        let image: UIImage?
+        let plain: Data
         if MediaCipher.isSealed(raw) {
-            guard let plain = MediaCipher.open(raw) else { return nil }
-            image = UIImage(data: plain)
+            guard let opened = MediaCipher.open(raw) else { return nil }
+            plain = opened
         } else {
-            image = UIImage(contentsOfFile: url.path)
+            plain = raw
         }
-        if let image { imageCache.setObject(image, forKey: name as NSString) }
+        // Always decode through ImageIO's thumbnail path. A hostile peer can
+        // store a small file that expands to an enormous bitmap (avatar or a
+        // legacy plaintext image); decoding it at full size would exhaust
+        // memory before SwiftUI ever draws it.
+        guard let image = decodedImage(plain) else { return nil }
+        imageCache.setObject(image, forKey: name as NSString)
         return image
+    }
+
+    /// Bounded decode for any untrusted image bytes (chat media, avatars,
+    /// group avatars). Never decodes the full bitmap.
+    static func decodedImage(
+        _ data: Data, maxPixel: Int = 1600
+    ) -> UIImage? {
+        downsample(data, maxPixel: maxPixel)
     }
 
     /// Drop decoded images from memory without touching the sealed files.

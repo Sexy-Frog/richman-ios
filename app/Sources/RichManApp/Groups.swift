@@ -911,7 +911,7 @@ struct GroupAvatar: View {
     private var image: UIImage? {
         guard let encoded = group.avatarB64,
               let data = Data(base64Encoded: encoded) else { return nil }
-        return UIImage(data: data)
+        return MediaStore.decodedImage(data, maxPixel: 128)
     }
 
     var body: some View {
