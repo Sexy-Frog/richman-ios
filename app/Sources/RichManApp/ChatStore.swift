@@ -2823,6 +2823,29 @@ final class ChatStore: ObservableObject {
     ・このアカウントは運営からのお知らせ用です。
     """
 
+    /// One-way notices from the operator. Seeded once per id, so an update
+    /// cannot duplicate them and older installs receive the full list when
+    /// they finally update.
+    private static let officialNotices: [(id: String, body: String)] = [
+        (
+            "official-notice-2026-12-08",
+            """
+            【バージョン 1.2.36 のお知らせ】
+
+            下記の不具合を修正しました。
+
+            ・QRコードの画像から追加した相手に、メッセージが届かないことがある
+            ・追加した相手が「友だち」に表示されないことがある
+            ・トークを開いても最新のメッセージまでスクロールしないことがある
+            ・読んでいないメッセージが既読になることがある
+
+            すでに追加済みでメッセージが届かない場合は、お手数ですが相手を一度削除し、新しいQRコードで追加し直してください。
+
+            App Store の「アップデート」から最新版に更新できます。
+            """
+        )
+    ]
+
     private func seedOfficialIfNeeded() {
         if !contacts.contains(where: { $0.official }) {
             let official = Contact(id: "official", name: "TENKI", official: true)
@@ -2850,6 +2873,29 @@ final class ChatStore: ObservableObject {
                     ts: Date().addingTimeInterval(-3600)
                 )
             )
+        }
+
+        guard contacts.contains(where: { $0.official }) else { return }
+        var noticesChanged = false
+        for notice in Self.officialNotices {
+            let exists = messagesByPeer["official"]?.contains {
+                $0.id == notice.id
+            } ?? false
+            if exists { continue }
+            messagesByPeer["official", default: []].append(
+                ChatMessage(
+                    id: notice.id,
+                    body: notice.body,
+                    mine: false,
+                    ts: Date()
+                )
+            )
+            noticesChanged = true
+        }
+        if noticesChanged,
+           let index = contacts.firstIndex(where: { $0.official }) {
+            contacts[index].lastMessage = "運営からのお知らせ"
+            scheduleSave()
         }
     }
 
