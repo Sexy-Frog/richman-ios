@@ -1232,7 +1232,7 @@ final class ChatStore: ObservableObject {
                 if let old = contacts[index].avatarFile {
                     MediaStore.remove(old)
                 }
-                contacts[index].avatarFile = saved.name
+                contacts[index].avatarFile = saved
                 contacts[index].avatarBlob = blob
                 changed = true
             }

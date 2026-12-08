@@ -695,7 +695,7 @@ private struct GroupBubble: View {
     }
 
     private var hasInlineFooter: Bool {
-        message.kind == .text && replyName == nil
+        message.kind == .text && message.replyName == nil
     }
 
     private var bubble: some View {
