@@ -21,6 +21,7 @@ struct AddFriendView: View {
     @State private var scanned = ""
     @State private var showScanner = false
     @State private var pickedItem: PhotosPickerItem?
+    @State private var mode = 0
     @State private var busy = false
     @State private var generating = true
     @State private var info: String?
@@ -40,11 +41,20 @@ struct AddFriendView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    cardPreview
-                    expiry
-                    actions
-                    refreshButton
-                    myIdRow
+                    Picker("", selection: $mode) {
+                        Text("コード").tag(0)
+                        Text("スキャン").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+
+                    if mode == 0 {
+                        qrCard
+                        actions
+                        resetButton
+                        myIdRow
+                    } else {
+                        scanPanel
+                    }
                     if let info {
                         Text(info)
                             .font(.caption)
@@ -255,6 +265,96 @@ struct AddFriendView: View {
 
     // MARK: invite
 
+    private var displayId: String {
+        store.username.isEmpty ? store.myId : "@" + store.username
+    }
+
+    private var qrCard: some View {
+        VStack(spacing: 18) {
+            if let qr {
+                Image(uiImage: qr)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(18)
+                    .background(
+                        Color.white,
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
+                    .frame(width: 280, height: 280)
+            } else if generating {
+                ProgressView()
+                    .frame(width: 280, height: 280)
+                    .background(
+                        Color.white.opacity(0.15),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
+            } else {
+                Image(systemName: "qrcode")
+                    .font(.largeTitle)
+                    .foregroundStyle(.white)
+                    .frame(width: 280, height: 280)
+            }
+            Button {
+                UIPasteboard.general.string = displayId
+                info = "IDをコピーしました"
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.on.doc")
+                    Text(displayId)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(26)
+        .frame(maxWidth: .infinity)
+        .background(
+            RM.primary,
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+    }
+
+    private var resetButton: some View {
+        Button {
+            Task { await resetInvite() }
+        } label: {
+            Text("リセット")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 22)
+                .padding(.vertical, 9)
+                .background(RM.surfaceVariant, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy || generating)
+    }
+
+    private var scanPanel: some View {
+        VStack(spacing: 14) {
+            Text("相手のQRコードを読み取ります")
+                .font(.subheadline)
+                .foregroundStyle(RM.onSurfaceVariant)
+            Button { startScan() } label: {
+                Label("カメラでスキャン", systemImage: "qrcode.viewfinder")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            }
+            .buttonStyle(.borderedProminent)
+            PhotosPicker(selection: $pickedItem, matching: .images) {
+                Label("画像から読み取る", systemImage: "photo.on.rectangle")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(20)
+        .background(RM.surface, in: RoundedRectangle(cornerRadius: 20))
+    }
+
     private func makeInvite(regenerate: Bool = false) async {
         if regenerate {
             myInvite = ""
@@ -270,47 +370,49 @@ struct AddFriendView: View {
             busy = false
         }
 
-        var raw: String?
-        var mintedAt: Date?
-        if let warm = store.takeWarmInvite(using: tor.readyTransport) {
-            raw = warm.raw
-            mintedAt = warm.mintedAt
-        }
-
-        if raw == nil {
-            for attempt in 0..<30 {
-                if let transport = tor.readyTransport,
-                   let remote = try? await store.makeRelayInvite(using: transport) {
-                    raw = remote
+        var transport = tor.readyTransport
+        if transport == nil, tor.supportsTor {
+            info = "接続中…"
+            for _ in 0..<30 {
+                if let ready = tor.readyTransport {
+                    transport = ready
                     break
                 }
-                if !tor.supportsTor { break }
                 if case .failed = tor.phase { break }
-                if attempt < 29 {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
+            info = nil
         }
-        if raw != nil {
-            store.prewarmInvite(using: tor.readyTransport)
-        }
-        if raw == nil {
-            raw = try? store.makeInvite()
-        }
-        guard let raw else {
-            error = "招待コードを作成できませんでした。しばらく待って再試行してください。"
+        guard let transport else {
+            error = "リレーに接続できませんでした。少し待って再試行してください。"
             return
         }
-
+        guard let raw = try? await store.permanentInvite(using: transport) else {
+            error = "QRコードを作成できませんでした。"
+            return
+        }
         myInvite = raw
         guard let payload = InviteLink.compactPayload(for: raw),
               let image = QRCode.image(from: payload, size: 720) else {
-            error = "QRを表示できませんでした。「QRを更新」を押してください。"
+            error = "QRを表示できませんでした。"
             return
         }
         qr = image
-        expiresAt = (mintedAt ?? Date()).addingTimeInterval(15 * 60)
         renderCard(qr: image)
+    }
+
+    private func resetInvite() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        if let transport = tor.readyTransport {
+            try? await store.resetPermanentInvite(using: transport)
+        }
+        myInvite = ""
+        qr = nil
+        cardImage = nil
+        info = "QRをリセットしました"
+        await makeInvite(regenerate: true)
     }
 
     private func renderCard(qr: UIImage) {

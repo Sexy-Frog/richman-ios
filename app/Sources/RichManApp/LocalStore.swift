@@ -29,6 +29,9 @@ enum LocalStore {
         var drafts: [String: String]?
         /// Public "@name" claimed on the relay; optional for older state.
         var username: String?
+        /// Permanent invite token and seal key (Signal-style QR).
+        var inviteToken: String?
+        var inviteKey: String?
         /// Free-form profile text shared with contacts.
         var bio: String?
         /// Last successful username registration (avoids re-claiming every sync).

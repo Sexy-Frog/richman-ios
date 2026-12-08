@@ -102,6 +102,9 @@ final class ChatStore: ObservableObject {
     /// Invite mailboxes waiting for the first message (inviter side). When one
     /// is claimed, the sender becomes a contact and this box is dropped.
     private var pendingBoxes: Set<String> = []
+    /// The permanent invite: one token + seal key per account until reset.
+    private var inviteToken: String?
+    private var inviteKey: String?
     /// Stable receive mailboxes published in the user-ID directory. Kept
     /// separate from invite boxes so they are never removed after one contact.
     private var directoryBoxes: Set<String> = []
@@ -177,6 +180,8 @@ final class ChatStore: ObservableObject {
             outbox = state.outbox ?? []
             drafts = state.drafts ?? [:]
             username = state.username ?? ""
+            inviteToken = state.inviteToken
+            inviteKey = state.inviteKey
             bio = state.bio ?? ""
             usernameClaimedAt = state.usernameClaimedAt
             blockedIds = Set(state.blocked)
@@ -302,6 +307,8 @@ final class ChatStore: ObservableObject {
                 outbox: outbox,
                 drafts: drafts,
                 username: username.isEmpty ? nil : username,
+                inviteToken: inviteToken,
+                inviteKey: inviteKey,
                 bio: bio.isEmpty ? nil : bio,
                 usernameClaimedAt: usernameClaimedAt
             )
@@ -3794,6 +3801,56 @@ final class ChatStore: ObservableObject {
                 self.warmInviteAt = Date()
             }
         }
+    }
+
+    /// Signal-style permanent invite. The same QR works until the owner taps
+    /// リセット; the relay keeps the sealed bundle under one token.
+    func permanentInvite(using transport: RelayTransport) async throws -> String {
+        if let token = inviteToken, let key = inviteKey {
+            return Self.compactInvite(token: token, key: key)
+        }
+        let box = Self.randomBytes(32)
+        let bundle = try crypto.buildInviteBundle(displayName: wireName, box: box)
+        _ = try PrekeyBundle.decode(bundle)
+        let key = Self.randomBytes(32)
+        let sealed = try crypto.sealInvite(bundle, key: key)
+        let envelope = try JSONSerialization.data(
+            withJSONObject: ["e": Base64URL.encode(sealed)]
+        )
+        let encoded = Base64URL.encode(envelope)
+        let message = Data("tenki-invite-v1\n\(myId)\n\(encoded)".utf8)
+        let signature = try signDirectory(message)
+        guard let token = try await RelayClient(transport: transport)
+            .putPersistentInvite(
+                uid: myId, sealed: encoded, signature: signature
+            ) else {
+            throw InviteError.malformed
+        }
+        inviteToken = token
+        inviteKey = Base64URL.encode(key)
+        pendingBoxes.insert(Base64URL.encode(box))
+        scheduleSave()
+        persistNow()
+        registerPushIfNeeded()
+        return Self.compactInvite(token: token, key: Base64URL.encode(key))
+    }
+
+    func resetPermanentInvite(using transport: RelayTransport) async throws {
+        let message = Data("tenki-invite-reset-v1\n\(myId)".utf8)
+        let signature = try signDirectory(message)
+        try await RelayClient(transport: transport)
+            .resetPersistentInvite(uid: myId, signature: signature)
+        inviteToken = nil
+        inviteKey = nil
+        scheduleSave()
+        persistNow()
+    }
+
+    private static func compactInvite(token: String, key: String) -> String {
+        let object: [String: Any] = ["v": 1, "t": token, "k": key]
+        let data = (try? JSONSerialization.data(withJSONObject: object))
+            ?? Data()
+        return String(data: data, encoding: .utf8) ?? ""
     }
 
     /// Hand out the pre-minted invite once, if it is still young enough that a

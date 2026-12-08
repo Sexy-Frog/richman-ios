@@ -83,6 +83,34 @@ public final class RelayClient {
         )
     }
 
+    /// Store a permanent invite (valid until reset). Returns its token.
+    public func putPersistentInvite(
+        uid: String, sealed: String, signature: Data
+    ) async throws -> String? {
+        let body = try jsonBody([
+            "uid": uid,
+            "e": sealed,
+            "sig": Base64URL.encode(signature),
+        ])
+        let resp = try await postRaw(
+            "v1/invite/persist", body: body, contentType: Self.jsonType
+        )
+        let obj = try jsonObject(resp.body)
+        return obj["token"] as? String
+    }
+
+    public func resetPersistentInvite(
+        uid: String, signature: Data
+    ) async throws {
+        let body = try jsonBody([
+            "uid": uid,
+            "sig": Base64URL.encode(signature),
+        ])
+        _ = try await postRaw(
+            "v1/invite/reset", body: body, contentType: Self.jsonType
+        )
+    }
+
     /// Publish a reusable directory prekey bundle for "add by user ID".
     public func publishDirectory(
         uid: String, bundle: Data, signature: Data
