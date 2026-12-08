@@ -113,6 +113,9 @@ public enum InviteError: Error, Equatable {
     case mismatchedRouting
     case mismatchedMailbox
     case malformed
+    /// The one-shot relay token behind the QR was already used or its
+    /// 15-minute window passed (a saved card image is usually scanned later).
+    case expired
 }
 
 public extension QRInvite {

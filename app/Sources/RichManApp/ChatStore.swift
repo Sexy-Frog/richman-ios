@@ -2064,6 +2064,11 @@ final class ChatStore: ObservableObject {
         let box = Base64URL.encode(Self.randomBytes(32))
         contacts[index].recvBox = box
         scheduleSave()
+        // The box was created after this contact was added, so the push
+        // registration that ran back then did not include it. Without this the
+        // peer's replies land on a mailbox the relay cannot map to this
+        // device's token: the sender sees "sent" and the reply never wakes us.
+        registerPushIfNeeded(force: true)
         return box
     }
 
@@ -3665,6 +3670,9 @@ final class ChatStore: ObservableObject {
         let token = try await RelayClient(transport: transport).putInvite(bundle: envelope)
         pendingBoxes.insert(material.box)
         scheduleSave()
+        // Share/save flows can background the app immediately; the mailbox is
+        // worthless if it is not on disk before the process dies.
+        persistNow()
         registerPushIfNeeded()
         let qr = QRInvite(
             id: material.id,
@@ -3706,11 +3714,16 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    /// Hand out the pre-minted invite once, if it is still inside the relay's
-    /// 15-minute window, and start minting the next one.
-    func takeWarmInvite(using transport: RelayTransport?) -> String? {
+    /// Hand out the pre-minted invite once, if it is still young enough that a
+    /// shared card is usable, and start minting the next one. The relay drops
+    /// the token 15 minutes after it was minted, so a warm invite older than a
+    /// couple of minutes would leave a screenshot with far less time than the
+    /// UI shows. The mint time is returned so the countdown can be honest.
+    func takeWarmInvite(
+        using transport: RelayTransport?
+    ) -> (raw: String, mintedAt: Date)? {
         guard let raw = warmInviteRaw, let at = warmInviteAt,
-              Date().timeIntervalSince(at) < 10 * 60 else {
+              Date().timeIntervalSince(at) < 3 * 60 else {
             warmInviteRaw = nil
             warmInviteAt = nil
             return nil
@@ -3718,7 +3731,7 @@ final class ChatStore: ObservableObject {
         warmInviteRaw = nil
         warmInviteAt = nil
         prewarmInvite(using: transport)
-        return raw
+        return (raw, at)
     }
 
     /// Add a contact from a scanned/pasted invite. With a transport this runs
@@ -4080,7 +4093,6 @@ final class ChatStore: ObservableObject {
         let compact = qr.id.isEmpty
         if !compact {
             try qr.checkNotSelf(localId: crypto.myId)
-            if let existing = contact(qr.id) { return existing }
         } else if transport == nil {
             throw InviteError.malformed
         }
@@ -4090,7 +4102,17 @@ final class ChatStore: ObservableObject {
             guard let key = try? Base64URL.decode(qr.k), key.count == 32 else {
                 throw InviteError.malformed
             }
-            let raw = try await RelayClient(transport: transport).fetchInvite(token: qr.t)
+            let raw: Data
+            do {
+                raw = try await RelayClient(transport: transport)
+                    .fetchInvite(token: qr.t)
+            } catch RelayError.http(let status, _) where status == 404 {
+                // Invite tokens are single-use and expire after 15 minutes.
+                // A saved QR image is usually scanned after that, so say so
+                // instead of reporting a generic failure. Other failures
+                // (Tor down, timeout) keep their own error.
+                throw InviteError.expired
+            }
             guard let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
                   let encoded = obj["e"] as? String,
                   let sealed = try? Base64URL.decode(encoded) else {
@@ -4104,12 +4126,34 @@ final class ChatStore: ObservableObject {
                 qr.tag = material.tag
                 qr.box = material.box
                 try qr.checkNotSelf(localId: crypto.myId)
-                if let existing = contact(qr.id) { return existing }
             } else {
                 try material.validate(against: qr)
             }
             try crypto.startSession(peerId: material.id, bundle: bundle)
             if !material.n.isEmpty { name = material.n }
+        }
+
+        // Re-adding: the inviter mints a fresh mailbox per invite and has
+        // already started a new session, so keeping the old box is what made
+        // "added again" chats send into a mailbox the other side no longer
+        // polls. Adopt the new routing instead of returning the stale contact.
+        if let index = contacts.firstIndex(where: { $0.id == qr.id }) {
+            contacts[index].box = qr.box
+            contacts[index].tag = qr.tag
+            let fresh = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !fresh.isEmpty, contacts[index].nameOverridden != true {
+                contacts[index].name = fresh
+            }
+            scheduleSave()
+            persistNow()
+            sendProfile(
+                ProfileMessage(
+                    n: wireName, bio: bio.isEmpty ? nil : bio, av: -1
+                ),
+                to: qr.id
+            )
+            registerPushIfNeeded()
+            return contacts[index]
         }
 
         let c = Contact(
@@ -4120,6 +4164,7 @@ final class ChatStore: ObservableObject {
         )
         contacts.append(c)
         scheduleSave()
+        persistNow()
         // Announce ourselves immediately so the inviter's app creates the
         // contact without waiting for the first chat message.
         sendProfile(ProfileMessage(n: wireName, bio: bio.isEmpty ? nil : bio, av: -1), to: c.id)

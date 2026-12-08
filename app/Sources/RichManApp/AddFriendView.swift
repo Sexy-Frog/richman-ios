@@ -271,7 +271,11 @@ struct AddFriendView: View {
         }
 
         var raw: String?
-        raw = store.takeWarmInvite(using: tor.readyTransport)
+        var mintedAt: Date?
+        if let warm = store.takeWarmInvite(using: tor.readyTransport) {
+            raw = warm.raw
+            mintedAt = warm.mintedAt
+        }
 
         if raw == nil {
             for attempt in 0..<30 {
@@ -305,7 +309,7 @@ struct AddFriendView: View {
             return
         }
         qr = image
-        expiresAt = Date().addingTimeInterval(15 * 60)
+        expiresAt = (mintedAt ?? Date()).addingTimeInterval(15 * 60)
         renderCard(qr: image)
     }
 
@@ -429,6 +433,8 @@ struct AddFriendView: View {
         case .selfAdd:             return "自分自身は追加できません。"
         case .mismatchedIdentity, .mismatchedRouting, .mismatchedMailbox:
             return "招待コードが一致しません。"
+        case .expired:
+            return "QRコードの有効期限が切れています（15分）。新しいQRを読み取ってください。"
         }
     }
 }

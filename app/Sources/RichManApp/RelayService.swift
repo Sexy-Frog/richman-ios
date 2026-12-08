@@ -226,7 +226,10 @@ actor RelayService {
                 // A directory mailbox is shared by every add-by-ID contact, so
                 // the same envelope may be tried against several known senders
                 // before the right one. Invite boxes only need a few retries.
-                let limit = knownSender == nil ? 3 : 20
+                // Invite mailboxes carry the first PreKey message. Dropping
+                // it after three rapid polls loses the friend request, so
+                // keep trying (the relay TTL still bounds the mailbox).
+                let limit = knownSender == nil ? 12 : 20
                 if attempts >= limit {
                     // Malformed or permanently undecryptable; stop retrying.
                     ackIds.append(m.id)

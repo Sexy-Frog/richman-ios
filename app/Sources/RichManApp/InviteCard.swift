@@ -70,7 +70,10 @@ struct InviteCardView: View {
                         .scaledToFit()
                         .padding(44)
                 }
-                .frame(width: 700, height: 700)
+                // 808 = 720 qr + 44 padding each side, so the 720 px code is
+                // drawn 1:1. A non-integer downscale aliases the modules and
+                // makes the saved image fail to scan on some phones.
+                .frame(width: 808, height: 808)
 
                 VStack(spacing: 14) {
                     Text(name.isEmpty ? "TENKI" : name)
