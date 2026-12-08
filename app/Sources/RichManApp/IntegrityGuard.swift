@@ -73,6 +73,22 @@ enum IntegrityGuard {
         #endif
     }
 
+    /// Refuse debugger attachment at the kernel level. Attach-based dumpers
+    /// (bagbak, frida-ios-dump, lldb, Cycript) then fail with EPERM instead of
+    /// getting a task port. This does nothing against offline FairPlay
+    /// decryptors, which never touch the running process.
+    static func denyDebuggerAttach() {
+        #if !DEBUG && !targetEnvironment(simulator)
+            guard ProcessInfo.processInfo.environment[
+                "RM_ALLOW_RESEARCH_BUILD"
+            ] != "1" else { return }
+            // PT_DENY_ATTACH == 31; spelled out so the build does not depend
+            // on the C constant being imported by the SDK overlay.
+            let request: CInt = 31
+            _ = ptrace(request, 0, nil, nil)
+        #endif
+    }
+
     // MARK: - Scan
 
     private static func scan() -> Report {

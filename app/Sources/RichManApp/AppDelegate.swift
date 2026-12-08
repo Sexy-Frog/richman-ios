@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Earliest possible point: make attach-based dumpers fail before any
+        // key material or chat state is reachable in memory.
+        IntegrityGuard.denyDebuggerAttach()
         PrivacyStorage.prepare()
         MediaStore.clearExports()
         AppServices.shared.bootstrap()
