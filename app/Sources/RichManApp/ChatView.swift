@@ -1150,17 +1150,17 @@ private struct MessageBubble: View {
                 .foregroundStyle(stampColor)
         } else if message.delivery == .sent {
             Image(uiImage: ReadReceiptGlyph.image(
-                .sent, tint: UIColor(stampColor), size: 15
+                .sent, tint: UIColor(stampColor), size: 13
             ))
         } else if message.delivery == .read {
             Image(uiImage: ReadReceiptGlyph.image(
                 .read,
                 tint: message.mine ? UIColor.white : UIColor(stampColor),
-                size: 15
+                size: 13
             ))
         } else {
             Image(uiImage: ReadReceiptGlyph.image(
-                .delivered, tint: UIColor(stampColor), size: 15
+                .delivered, tint: UIColor(stampColor), size: 13
             ))
         }
     }
@@ -1169,7 +1169,7 @@ private struct MessageBubble: View {
     /// the bottom-right corner of the bubble.
     private var footerRow: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             Text(ChatTime.shortLabel(message.ts, now: context.date))
                 .font(.footnote)
                 .foregroundStyle(stampColor)
@@ -1264,18 +1264,18 @@ private struct MessageBubble: View {
         }
         if message.delivery == .sent {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
-                .sent, tint: UIColor(stampColor), size: 13
+                .sent, tint: UIColor(stampColor), size: 12
             )))
         }
         if message.delivery == .read {
             return Text(Image(uiImage: ReadReceiptGlyph.image(
                 .read,
                 tint: message.mine ? UIColor.white : UIColor(stampColor),
-                size: 13
+                size: 12
             )))
         }
         return Text(Image(uiImage: ReadReceiptGlyph.image(
-            .delivered, tint: UIColor(stampColor), size: 13
+            .delivered, tint: UIColor(stampColor), size: 12
         )))
     }
 
