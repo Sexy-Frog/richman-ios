@@ -183,6 +183,10 @@ struct GroupChatView: View {
                         )
                     }
                 )
+                .scrollDismissesKeyboard(.interactively)
+                .simultaneousGesture(TapGesture().onEnded {
+                    if composerFocused { composerFocused = false }
+                })
                 .onPreferenceChange(ChatBottomYKey.self) { y in
                     bottomY = y
                     atBottom = bottomY <= viewportBottom + 28
@@ -668,8 +672,12 @@ private struct GroupBubble: View {
         }
     }
 
+    private var hasInlineFooter: Bool {
+        message.kind == .text && replyName == nil
+    }
+
     private var bubble: some View {
-        BubbleStack(spacing: 3) {
+        BubbleStack(spacing: 2) {
             if !message.mine, let sender = message.senderName, !sender.isEmpty {
                 Text(sender)
                     .font(.system(size: 12, weight: .semibold))
@@ -684,10 +692,12 @@ private struct GroupBubble: View {
                 replyQuote(name: name, text: text)
             }
             content
-            footerRow
+            if !hasInlineFooter {
+                footerRow
+            }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
         .background(
             BubbleStyle.color(mine: message.mine, mentioned: mentioned),
             in: BubbleStyle.shape(mine: message.mine)
@@ -714,6 +724,12 @@ private struct GroupBubble: View {
             } else if message.delivery == .sent {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .semibold))
+            } else if message.delivery == .read {
+                Image(uiImage: ReadReceiptGlyph.image(
+                    tint: UIColor(stampColor),
+                    checks: UIColor(BubbleStyle.color(mine: message.mine)),
+                    size: 16
+                ))
             } else {
                 HStack(spacing: -3) {
                     Image(systemName: "checkmark")
@@ -743,34 +759,92 @@ private struct GroupBubble: View {
     }
 
     private func replyQuote(name: String, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(message.mine ? Color.white : RM.primary)
-            Text(text)
-                .font(.system(size: 13))
-                .lineLimit(2)
-                .foregroundStyle(
-                    message.mine ? Color.white.opacity(0.95) : RM.onSurface
-                )
+        HStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(RM.primary)
+                .frame(width: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text(text)
+                    .font(.system(size: 15))
+                    .lineLimit(2)
+            }
+            .foregroundStyle(message.mine ? Color.white : RM.onSurface)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
         .background(
-            (message.mine ? Color.white : RM.primary).opacity(0.18),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            (message.mine ? Color.white.opacity(0.16)
+                          : Color.black.opacity(0.06)),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
         )
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var inlineStatus: Text {
+        let size: CGFloat = 10
+        if message.delivery == .sent, message.relayAcceptedAt == nil {
+            return Text(Image(systemName: "clock"))
+                .font(.system(size: size))
+                .foregroundColor(stampColor)
+        }
+        if message.delivery == .sent {
+            return Text(Image(systemName: "checkmark"))
+                .font(.system(size: size, weight: .semibold))
+                .foregroundColor(stampColor)
+        }
+        if message.delivery == .read {
+            return Text(Image(uiImage: ReadReceiptGlyph.image(
+                tint: UIColor(stampColor),
+                checks: UIColor(BubbleStyle.color(mine: message.mine)),
+                size: 14
+            )))
+            .font(.system(size: size))
+        }
+        let one = Text(Image(systemName: "checkmark"))
+            .font(.system(size: size, weight: .semibold))
+            .foregroundColor(stampColor)
+        return one + one
+    }
+
+    private var inlineText: Text {
+        var text = Text(message.body).font(.system(size: 17))
+        text = text + Text("  ")
+        text = text + Text(ChatTime.shortLabel(message.ts))
+            .font(.system(size: 11))
+            .foregroundColor(stampColor)
+        if timerOn {
+            text = text + Text(" ")
+            text = text + Text(Image(systemName: "clock"))
+                .font(.system(size: 10))
+                .foregroundColor(stampColor)
+        }
+        if message.mine {
+            text = text + Text(" ")
+            text = text + inlineStatus
+        }
+        return text
     }
 
     @ViewBuilder
     private var content: some View {
         switch message.kind {
         case .text:
-            Text(message.body)
-                .font(.body)
-                .lineSpacing(2)
-                .foregroundStyle(textColor)
-                .fixedSize(horizontal: false, vertical: true)
+            if hasInlineFooter {
+                inlineText
+                    .foregroundStyle(textColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(message.body)
+                    .font(.system(size: 17))
+                    .lineSpacing(2)
+                    .foregroundStyle(textColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .image:
             if let name = message.mediaName {
                 MediaImageView(name: name)

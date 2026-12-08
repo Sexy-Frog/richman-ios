@@ -1667,6 +1667,15 @@ final class ChatStore: ObservableObject {
 
     func messages(for peerId: String) -> [ChatMessage] { messagesByPeer[peerId] ?? [] }
 
+    /// The last message in a talk when it is ours, for the delivery icon in
+    /// the talks list (clock / check / double check / filled read circle).
+    func lastOutgoingMessage(_ peerId: String) -> ChatMessage? {
+        guard let last = messagesByPeer[peerId]?.last, last.mine else {
+            return nil
+        }
+        return last
+    }
+
     func contact(_ peerId: String) -> Contact? {
         contacts.first { $0.id == peerId }
             ?? callContacts.first { $0.id == peerId }

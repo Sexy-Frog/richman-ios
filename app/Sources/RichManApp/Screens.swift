@@ -205,7 +205,8 @@ struct TalksView: View {
                 typing: store.isTyping(contact.id),
                 draft: store.draft(for: contact.id),
                 muted: store.isMuted(contact.id),
-                date: store.messages(for: contact.id).last?.ts
+                date: store.messages(for: contact.id).last?.ts,
+                outgoing: store.lastOutgoingMessage(contact.id)
             )
             .contentShape(Rectangle())
             .onTapGesture { path.append(contact) }
@@ -474,6 +475,33 @@ private struct ContactRow: View {
     var draft: String = ""
     var muted: Bool = false
     var date: Date? = nil
+    var outgoing: ChatMessage? = nil
+    @ViewBuilder
+    private func statusIcon(_ message: ChatMessage) -> some View {
+        if message.delivery == .sent, message.relayAcceptedAt == nil {
+            Image(systemName: "clock")
+                .font(.system(size: 10))
+                .foregroundStyle(RM.onSurfaceVariant)
+        } else if message.delivery == .sent {
+            Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(RM.onSurfaceVariant)
+        } else if message.delivery == .read {
+            Image(uiImage: ReadReceiptGlyph.image(
+                tint: UIColor(RM.onSurfaceVariant),
+                checks: UIColor(RM.surface),
+                size: 14
+            ))
+        } else {
+            HStack(spacing: -2) {
+                Image(systemName: "checkmark")
+                Image(systemName: "checkmark")
+            }
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(RM.onSurfaceVariant)
+        }
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             if contact.official {
@@ -531,12 +559,17 @@ private struct ContactRow: View {
                         .foregroundStyle(RM.primary)
                 } else {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
-                        Text(contact.lastMessage.isEmpty
-                             ? PresenceUI.label(contact, at: context.date)
-                             : contact.lastMessage)
-                            .font(.subheadline)
-                            .foregroundStyle(RM.onSurfaceVariant)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            if let outgoing {
+                                statusIcon(outgoing)
+                            }
+                            Text(contact.lastMessage.isEmpty
+                                 ? PresenceUI.label(contact, at: context.date)
+                                 : contact.lastMessage)
+                                .font(.subheadline)
+                                .foregroundStyle(RM.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
                     }
                 }
             }

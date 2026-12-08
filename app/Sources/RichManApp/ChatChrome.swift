@@ -42,6 +42,39 @@ enum BubbleStyle {
 /// is left-aligned and the final row (time + status) hugs the right edge. A
 /// plain VStack would either widen every short bubble to the 300 pt cap or
 /// centre the text, so the two alignments are handled explicitly.
+/// Signal's `message_status_read` asset: a filled circle containing two
+/// checks. Rendered at runtime so the same glyph can be used inline in a Text
+/// (last line of a bubble) and in the footer row.
+enum ReadReceiptGlyph {
+    static func image(
+        tint: UIColor, checks: UIColor, size: CGFloat = 16
+    ) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = UIScreen.main.scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(width: size, height: size), format: format
+        )
+        return renderer.image { _ in
+            tint.setFill()
+            UIBezierPath(
+                ovalIn: CGRect(x: 0, y: 0, width: size, height: size)
+            ).fill()
+            let config = UIImage.SymbolConfiguration(
+                pointSize: size * 0.46, weight: .bold
+            )
+            guard let symbol = UIImage(
+                systemName: "checkmark", withConfiguration: config
+            )?.withTintColor(checks, renderingMode: .alwaysOriginal) else {
+                return
+            }
+            let y = (size - symbol.size.height) / 2
+            symbol.draw(at: CGPoint(x: size * 0.16, y: y))
+            symbol.draw(at: CGPoint(x: size * 0.50, y: y))
+        }
+    }
+}
+
 struct BubbleStack: Layout {
     var spacing: CGFloat = 3
 
