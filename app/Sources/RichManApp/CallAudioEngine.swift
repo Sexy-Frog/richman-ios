@@ -92,12 +92,15 @@ final class CallAudioEngine {
 
     private func configureSession() throws {
         let session = AVAudioSession.sharedInstance()
+        // HFP is the call route; A2DP has no microphone and switching to it
+        // mid-call was causing silent/robotic audio on Bluetooth headsets.
         try session.setCategory(
             .playAndRecord,
             mode: .voiceChat,
-            options: [.allowBluetooth]
+            options: [.allowBluetoothHFP]
         )
         try? session.setPreferredSampleRate(format.sampleRate)
+        try? session.setPreferredOutputNumberOfChannels(1)
         // Keep the I/O block small; the default can be 20-25 ms on some
         // routes, which is pure added mouth-to-ear latency.
         try? session.setPreferredIOBufferDuration(0.01)

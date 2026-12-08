@@ -45,7 +45,12 @@ final class WebRTCCall: NSObject {
         session.useManualAudio = false
         let config = RTCAudioSessionConfiguration.webRTC()
         config.category = AVAudioSession.Category.playAndRecord.rawValue
+        config.categoryOptions = [.allowBluetoothHFP]
         config.mode = AVAudioSession.Mode.voiceChat.rawValue
+        config.sampleRate = 48_000
+        config.ioBufferDuration = 0.01
+        config.inputNumberOfChannels = 1
+        config.outputNumberOfChannels = 1
         RTCAudioSessionConfiguration.setWebRTC(config)
     }
 
@@ -112,7 +117,9 @@ final class WebRTCCall: NSObject {
             guard let sdp else { completion(nil); return }
             connection.setLocalDescription(sdp) { _ in
                 self.waitForGathering(connection) {
-                    completion(connection.localDescription?.sdp)
+                    completion(Self.tunedOpus(
+                        connection.localDescription?.sdp
+                    ))
                 }
             }
         }
@@ -135,7 +142,9 @@ final class WebRTCCall: NSObject {
                 guard let sdp else { completion(nil); return }
                 connection.setLocalDescription(sdp) { _ in
                     self.waitForGathering(connection) {
-                        completion(connection.localDescription?.sdp)
+                        completion(Self.tunedOpus(
+                            connection.localDescription?.sdp
+                        ))
                     }
                 }
             }
@@ -151,6 +160,40 @@ final class WebRTCCall: NSObject {
             self.flushCandidates()
             completion(true)
         }
+    }
+
+    /// Signal carries Opus mono at ~32 kbps with in-band FEC and DTX off,
+    /// 20 ms packets. WebRTC's defaults leave these implicit; pinning them in
+    /// the fmtp line keeps both ends on the same, conversational profile.
+    private static func tunedOpus(_ sdp: String?) -> String? {
+        guard let sdp, !sdp.isEmpty else { return sdp }
+        var lines = sdp.components(separatedBy: "\r\n")
+        var opusPT: String?
+        for line in lines where line.hasPrefix("a=rtpmap:") {
+            let lower = line.lowercased()
+            if lower.contains("opus/48000") {
+                if let rest = line.split(separator: ":").dropFirst().first,
+                   let pt = rest.split(separator: " ").first {
+                    opusPT = String(pt)
+                }
+                break
+            }
+        }
+        guard let pt = opusPT else { return sdp }
+        let fmtp = "a=fmtp:\(pt) minptime=10;useinbandfec=1;usedtx=0;"
+            + "maxaveragebitrate=32000;stereo=0;sprop-stereo=0"
+        if let index = lines.firstIndex(where: { $0.hasPrefix("a=fmtp:\(pt) ") }) {
+            lines[index] = fmtp
+        } else if let index = lines.firstIndex(where: {
+            $0.hasPrefix("a=rtpmap:\(pt) ")
+        }) {
+            lines.insert(fmtp, at: index + 1)
+        }
+        if !lines.contains(where: { $0.hasPrefix("a=ptime:") }),
+           let index = lines.firstIndex(where: { $0.hasPrefix("m=audio ") }) {
+            lines.insert("a=ptime:20", at: index + 1)
+        }
+        return lines.joined(separator: "\r\n")
     }
 
     func setMuted(_ muted: Bool) {

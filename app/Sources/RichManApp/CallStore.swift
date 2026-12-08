@@ -33,9 +33,6 @@ final class CallStore: ObservableObject {
     private var negotiatedRate = 48_000
     private var negotiatedCodec: CallCodec = .adpcm
     private var rtcCall: WebRTCCall?
-    /// Set when WebRTC failed once; later calls go straight to the relay
-    /// (Lockdown Mode often blocks ICE entirely).
-    private var rtcDisabledForSession = false
     private var usingRTC = false
     private var rtcFallback: Task<Void, Never>?
     private var pendingAnswerSdp: String?
@@ -499,7 +496,7 @@ final class CallStore: ObservableObject {
     }
 
     private func beginRTCOrRelayOffer() {
-        guard rtcAllowed, !rtcDisabledForSession else {
+        guard rtcAllowed else {
             let offer = CallSignal(
                 t: MessageType.callOffer.rawValue, id: callId, sr: 48_000,
                 codec: CallCodec.opus.rawValue
@@ -559,13 +556,13 @@ final class CallStore: ObservableObject {
 
     private func rtcFailed() {
         guard phase == .active else { return }
-        rtcDisabledForSession = true
+        // Fall back for this call only. A single ICE failure (one network,
+        // one Lockdown Mode moment) must not downgrade every later call to
+        // relay audio for the rest of the app session.
         fallbackToRelay()
     }
 
     private func fallbackToRelay() {
-        // A timeout counts as a failed attempt too.
-        if !usingRTC { rtcDisabledForSession = true }
         rtcFallback?.cancel()
         rtcFallback = nil
         rtcCall?.close()
