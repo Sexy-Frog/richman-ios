@@ -1046,6 +1046,7 @@ final class ChatStore: ObservableObject {
                     })
                 }) {
                     pendingBoxes.remove(text)
+                    scheduleSave()
                 }
             }
         }
@@ -1130,6 +1131,11 @@ final class ChatStore: ObservableObject {
                     recvBox: receivedOn ?? Base64URL.encode(Self.randomBytes(32))
                 )
             )
+            // Persist immediately: the caller drops the invite mailbox right
+            // after this pass, and losing both would leave the new friend
+            // missing from 友だち until the peer sent a text.
+            scheduleSave()
+            persistNow()
         }
         guard let index = contacts.firstIndex(where: { $0.id == opened.senderId }) else {
             return
