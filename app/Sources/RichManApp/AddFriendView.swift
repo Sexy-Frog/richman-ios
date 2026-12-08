@@ -17,12 +17,13 @@ struct AddFriendView: View {
     @State private var myInvite = ""
     @State private var qr: UIImage?
     @State private var cardImage: UIImage?
-    @State private var expiresAt: Date?
     @State private var scanned = ""
-    @State private var showScanner = false
     @State private var pickedItem: PhotosPickerItem?
     @State private var mode = 0
     @State private var cameraDenied = false
+    /// Which background design sits behind the QR. Persisted, so the card
+    /// looks the same the next time it is opened.
+    @AppStorage("tenki.invite.theme") private var themeIndex = 0
     @State private var busy = false
     @State private var generating = true
     @State private var info: String?
@@ -100,79 +101,9 @@ struct AddFriendView: View {
                 guard let item else { return }
                 Task { await importImage(item) }
             }
-            .sheet(isPresented: $showScanner) {
-                ZStack(alignment: .topTrailing) {
-                    QRScannerView { code in
-                        showScanner = false
-                        scanned = code
-                        Task { await add() }
-                    }
-                    .ignoresSafeArea()
-
-                    Button("閉じる") { showScanner = false }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding()
-                }
-            }
-        }
-    }
-
-    // MARK: card
-
-    private var cardPreview: some View {
-        Group {
-            if let cardImage {
-                Image(uiImage: cardImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 270, height: 480)
-                    .clipShape(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    )
-                    .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
-            } else if generating {
-                VStack(spacing: 10) {
-                    ProgressView()
-                    Text(tor.phase == .starting ? "Tor接続中…" : "招待を作成中…")
-                        .font(.caption2)
-                        .foregroundStyle(RM.onSurfaceVariant)
-                }
-                .frame(width: 270, height: 480)
-                .background(
-                    RM.surface,
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                )
-            } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "qrcode")
-                        .font(.largeTitle)
-                        .foregroundStyle(RM.onSurfaceVariant)
-                    Text("QRを生成できません")
-                        .font(.caption2)
-                        .foregroundStyle(RM.onSurfaceVariant)
-                }
-                .frame(width: 270, height: 480)
-                .background(
-                    RM.surface,
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                )
-            }
-        }
-    }
-
-    private var expiry: some View {
-        Group {
-            if let expiresAt {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let remaining = max(0, expiresAt.timeIntervalSince(context.date))
-                    Text(remaining > 0 ? "残り " + mmss(remaining) : "期限切れ")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(
-                            remaining > 0 ? RM.onSurfaceVariant : RM.error
-                        )
-                }
+            .onChange(of: themeIndex) { _ in
+                // Keep the saved / shared card in the chosen design.
+                if let qr { renderCard(qr: qr) }
             }
         }
     }
@@ -204,8 +135,12 @@ struct AddFriendView: View {
                     .opacity(0.35)
             }
 
-            Button { startScan() } label: {
-                actionLabel("カメラ", "qrcode.viewfinder")
+            Button {
+                withAnimation(.easeInOut(duration: 0.28)) {
+                    themeIndex = (themeIndex + 1) % Self.inviteThemes.count
+                }
+            } label: {
+                actionLabel(theme.name, "paintpalette.fill")
             }
             .buttonStyle(.plain)
 
@@ -214,19 +149,6 @@ struct AddFriendView: View {
             }
             .buttonStyle(.plain)
         }
-        .disabled(busy || generating)
-        .opacity(busy || generating ? 0.45 : 1)
-    }
-
-    private var refreshButton: some View {
-        Button {
-            Task { await makeInvite(regenerate: true) }
-        } label: {
-            Label("QRを更新", systemImage: "arrow.clockwise")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(RM.primary)
-        }
-        .buttonStyle(.plain)
         .disabled(busy || generating)
         .opacity(busy || generating ? 0.45 : 1)
     }
@@ -264,6 +186,8 @@ struct AddFriendView: View {
                 .font(.title3)
             Text(title)
                 .font(.caption2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(width: 70, height: 56)
         .foregroundStyle(RM.primary)
@@ -319,10 +243,54 @@ struct AddFriendView: View {
         .padding(26)
         .frame(maxWidth: .infinity)
         .background(
-            RM.primary,
+            LinearGradient(
+                colors: theme.colors,
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
             in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+        )
+        .shadow(color: theme.colors.last?.opacity(0.35) ?? .clear,
+                radius: 18, y: 10)
     }
+
+    private var theme: InviteTheme {
+        let count = Self.inviteThemes.count
+        let index = themeIndex >= 0 && themeIndex < count ? themeIndex : 0
+        return Self.inviteThemes[index]
+    }
+
+    /// The designs offered by the デザイン button.
+    private struct InviteTheme {
+        let name: String
+        let colors: [Color]
+        var night: Bool = false
+    }
+
+    private static let inviteThemes: [InviteTheme] = [
+        InviteTheme(name: "ブルー", colors: [
+            Color(hex: 0x3A76F0), Color(hex: 0x1B49B8),
+        ]),
+        InviteTheme(name: "ナイト", colors: [
+            Color(hex: 0x0B1B4A), Color(hex: 0x2E63D8),
+        ], night: true),
+        InviteTheme(name: "サンセット", colors: [
+            Color(hex: 0xF2743C), Color(hex: 0xC0306A),
+        ]),
+        InviteTheme(name: "ミント", colors: [
+            Color(hex: 0x14B8A6), Color(hex: 0x0B6E68),
+        ]),
+        InviteTheme(name: "グレープ", colors: [
+            Color(hex: 0x7C3AED), Color(hex: 0x43189B),
+        ]),
+        InviteTheme(name: "チャコール", colors: [
+            Color(hex: 0x3A3A3C), Color(hex: 0x161617),
+        ], night: true),
+    ]
 
     private var resetButton: some View {
         Button {
@@ -488,7 +456,8 @@ struct AddFriendView: View {
 
     private func renderCard(qr: UIImage) {
         guard let card = InviteCardRenderer.render(
-            name: store.displayName, qr: qr
+            name: store.displayName, qr: qr,
+            colors: theme.colors, night: theme.night
         ) else { return }
         cardImage = card
     }
@@ -526,29 +495,6 @@ struct AddFriendView: View {
         }
         scanned = code
         await add()
-    }
-
-    private func startScan() {
-        guard DataScannerViewController.isSupported else {
-            error = "この端末ではカメラのQR読み取りを利用できません。画像から読み取ってください。"
-            return
-        }
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .denied, .restricted:
-            error = "カメラが許可されていません。設定アプリで許可するか、画像から読み取ってください。"
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async {
-                    if granted {
-                        showScanner = true
-                    } else {
-                        error = "カメラが許可されていません。画像から読み取ってください。"
-                    }
-                }
-            }
-        default:
-            showScanner = true
-        }
     }
 
     private func add() async {
@@ -594,11 +540,6 @@ struct AddFriendView: View {
         }
     }
 
-    private func mmss(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded(.up))
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
-
     private func message(for e: InviteError) -> String {
         switch e {
         case .malformed:           return "招待コードを読み取れませんでした。"
@@ -607,7 +548,7 @@ struct AddFriendView: View {
         case .mismatchedIdentity, .mismatchedRouting, .mismatchedMailbox:
             return "招待コードが一致しません。"
         case .expired:
-            return "QRコードの有効期限が切れています（15分）。新しいQRを読み取ってください。"
+            return "このQRコードは無効になっています。相手に再発行を依頼してください。"
         }
     }
 }

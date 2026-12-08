@@ -6,52 +6,58 @@ import UIKit
 struct InviteCardView: View {
     let name: String
     let qr: UIImage
+    /// Background gradient picked with the デザイン button.
+    var colors: [Color] = [Color(hex: 0x0B1B4A), Color(hex: 0x2E63D8)]
+    /// Night themes keep the stars, moon and cloud; the others stay clean.
+    var night: Bool = true
 
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [Color(hex: 0x0B1B4A), Color(hex: 0x2E63D8)],
+                colors: colors,
                 startPoint: .top,
                 endPoint: .bottom
             )
 
-            // Stars.
-            Canvas { context, size in
-                var seed: UInt64 = 0x9E3779B97F4A7C15
-                for _ in 0..<90 {
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    let x = CGFloat((seed >> 16) % 10000) / 10000 * size.width
-                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                    let y = CGFloat((seed >> 16) % 10000) / 10000 * size.height * 0.62
-                    let r = CGFloat(1 + Int((seed >> 8) % 3))
-                    let alpha = 0.35 + Double((seed >> 4) % 50) / 100
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
-                        with: .color(.white.opacity(alpha))
-                    )
+            if night {
+                // Stars.
+                Canvas { context, size in
+                    var seed: UInt64 = 0x9E3779B97F4A7C15
+                    for _ in 0..<90 {
+                        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                        let x = CGFloat((seed >> 16) % 10000) / 10000 * size.width
+                        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                        let y = CGFloat((seed >> 16) % 10000) / 10000 * size.height * 0.62
+                        let r = CGFloat(1 + Int((seed >> 8) % 3))
+                        let alpha = 0.35 + Double((seed >> 4) % 50) / 100
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)),
+                            with: .color(.white.opacity(alpha))
+                        )
+                    }
                 }
-            }
 
-            // Moon.
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [Color(hex: 0xFFEBB8), Color(hex: 0xFFC96B)],
-                        center: .topLeading,
-                        startRadius: 10,
-                        endRadius: 260
+                // Moon.
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color(hex: 0xFFEBB8), Color(hex: 0xFFC96B)],
+                            center: .topLeading,
+                            startRadius: 10,
+                            endRadius: 260
+                        )
                     )
-                )
-                .frame(width: 260, height: 260)
-                .blur(radius: 0.6)
-                .shadow(color: Color(hex: 0xFFD98A).opacity(0.45), radius: 80)
-                .offset(x: 300, y: -620)
+                    .frame(width: 260, height: 260)
+                    .blur(radius: 0.6)
+                    .shadow(color: Color(hex: 0xFFD98A).opacity(0.45), radius: 80)
+                    .offset(x: 300, y: -620)
 
-            // Cloud.
-            CloudShape()
-                .fill(.white.opacity(0.10))
-                .frame(width: 560, height: 260)
-                .offset(x: -260, y: 700)
+                // Cloud.
+                CloudShape()
+                    .fill(.white.opacity(0.10))
+                    .frame(width: 560, height: 260)
+                    .offset(x: -260, y: 700)
+            }
 
             VStack(spacing: 40) {
                 Spacer(minLength: 150)
@@ -123,9 +129,16 @@ private struct CloudShape: Shape {
 
 @MainActor
 enum InviteCardRenderer {
-    static func render(name: String, qr: UIImage) -> UIImage? {
+    static func render(
+        name: String,
+        qr: UIImage,
+        colors: [Color],
+        night: Bool
+    ) -> UIImage? {
         let renderer = ImageRenderer(
-            content: InviteCardView(name: name, qr: qr)
+            content: InviteCardView(
+                name: name, qr: qr, colors: colors, night: night
+            )
         )
         renderer.scale = 1
         renderer.isOpaque = true
