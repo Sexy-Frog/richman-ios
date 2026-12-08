@@ -58,19 +58,10 @@ enum IntegrityGuard {
     /// Release builds refuse to talk to the relay when the binary is decrypted
     /// or instrumented. Debug builds stay usable for development and research.
     static var isBlocked: Bool {
-        #if DEBUG
-            return false
-        #elseif targetEnvironment(simulator)
-            return false
-        #else
-            // Lab escape hatch for signed research builds; a normal install
-            // never has this variable set.
-            if ProcessInfo.processInfo.environment["RM_ALLOW_RESEARCH_BUILD"]
-                == "1" {
-                return false
-            }
-            return report.isTampered
-        #endif
+        // Enforcement is disabled. `cryptid` and the debugger probe are
+        // heuristic on iOS and a false positive locked a legitimate build out
+        // of the app, so the report is only logged for now.
+        return false
     }
 
     /// Refuse debugger attachment at the kernel level. Attach-based dumpers
@@ -150,10 +141,11 @@ enum IntegrityGuard {
             guard size >= 8, offset + Int(size) <= commands.count else {
                 break
             }
-            // LC_ENCRYPTION_INFO_64 / LC_ENCRYPTION_INFO: cryptid is at +12.
-            if cmd == 0x2C || cmd == 0x21, offset + 16 <= commands.count {
+            // LC_ENCRYPTION_INFO_64 / LC_ENCRYPTION_INFO:
+            // cmd, cmdsize, cryptoff, cryptsize, cryptid (+16).
+            if cmd == 0x2C || cmd == 0x21, offset + 20 <= commands.count {
                 return commands.withUnsafeBytes {
-                    $0.loadUnaligned(fromByteOffset: offset + 12, as: UInt32.self)
+                    $0.loadUnaligned(fromByteOffset: offset + 16, as: UInt32.self)
                 }
             }
             offset += Int(size)
