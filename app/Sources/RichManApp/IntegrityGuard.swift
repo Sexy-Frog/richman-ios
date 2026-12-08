@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import MachO
 import SwiftUI
@@ -83,10 +82,9 @@ enum IntegrityGuard {
             guard ProcessInfo.processInfo.environment[
                 "RM_ALLOW_RESEARCH_BUILD"
             ] != "1" else { return }
-            // PT_DENY_ATTACH == 31; spelled out so the build does not depend
-            // on the C constant being imported by the SDK overlay.
-            let request: CInt = 31
-            _ = ptrace(request, 0, nil, nil)
+            // The SDK does not surface <sys/ptrace.h> to Swift on iOS, so bind
+            // the public C symbol directly. PT_DENY_ATTACH == 31.
+            _ = rmd_ptrace(31, 0, nil, nil)
         #endif
     }
 
@@ -230,3 +228,15 @@ struct IntegrityBlockedView: View {
         .background(RM.background)
     }
 }
+
+
+#if !DEBUG && !targetEnvironment(simulator)
+/// `int ptrace(int request, pid_t pid, caddr_t addr, int data);`
+@_silgen_name("ptrace")
+private func rmd_ptrace(
+    _ request: CInt,
+    _ pid: Int32,
+    _ addr: UnsafeMutableRawPointer?,
+    _ data: UnsafeMutableRawPointer?
+) -> CInt
+#endif
