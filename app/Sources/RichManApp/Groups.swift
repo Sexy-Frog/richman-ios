@@ -131,6 +131,7 @@ struct GroupChatView: View {
     @State private var draft = ""
     @State private var replyTo: ChatMessage?
     @State private var atBottom = true
+    @State private var jumpTarget: String?
     @State private var bottomY: CGFloat = .greatestFiniteMagnitude
     @State private var viewportBottom: CGFloat = 0
     @FocusState private var composerFocused: Bool
@@ -156,9 +157,10 @@ struct GroupChatView: View {
             groupHeader
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { pair in
                             chatRow(pair.element, index: pair.offset)
+                                .padding(.top, rowSpacing(at: pair.offset))
                         }
                         Color.clear
                             .frame(height: 1)
@@ -234,6 +236,13 @@ struct GroupChatView: View {
                 }
                 .onAppear {
                     settleToLatest(proxy)
+                }
+                .onChange(of: jumpTarget) { target in
+                    guard let target else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                    jumpTarget = nil
                 }
                 .onPreferenceChange(BubbleFrameKey.self) {
                     bubbleGeometry.frames = $0
@@ -475,6 +484,17 @@ struct GroupChatView: View {
         }
     }
 
+    /// 2 pt inside a same-sender burst, 12 pt otherwise (Signal spacing).
+    private func rowSpacing(at index: Int) -> CGFloat {
+        guard index > 0, index < messages.count else { return 0 }
+        let previous = messages[index - 1]
+        let current = messages[index]
+        let sameSender = previous.mine == current.mine
+            && (previous.senderName ?? "") == (current.senderName ?? "")
+        let close = abs(current.ts.timeIntervalSince(previous.ts)) < 5 * 60
+        return sameSender && close ? 2 : 12
+    }
+
     @ViewBuilder
     private func chatRow(_ message: ChatMessage, index: Int) -> some View {
         if index == 0 ||
@@ -489,6 +509,7 @@ struct GroupChatView: View {
             mentioned: message.mentions?.contains(store.myId) == true,
             timerOn: ttlSeconds > 0,
             onReply: handleReply,
+            onTapQuote: { jumpTarget = $0 },
             onDelete: { store.deleteGroupMessage($0, in: group.id) },
             onDeleteEveryone: { store.deleteGroupMessage($0, in: group.id, everyone: true) }
         )
@@ -640,6 +661,7 @@ private struct GroupBubble: View {
     let mentioned: Bool
     var timerOn: Bool = false
     let onReply: (ChatMessage) -> Void
+    let onTapQuote: (String) -> Void
     let onDelete: (ChatMessage) -> Void
     let onDeleteEveryone: (ChatMessage) -> Void
 
@@ -680,7 +702,7 @@ private struct GroupBubble: View {
         BubbleStack(spacing: 2) {
             if !message.mine, let sender = message.senderName, !sender.isEmpty {
                 Text(sender)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(RM.primary)
             }
             if mentioned, !message.mine {
@@ -689,7 +711,12 @@ private struct GroupBubble: View {
                     .foregroundStyle(RM.primary)
             }
             if let name = message.replyName, let text = message.replyText {
-                replyQuote(name: name, text: text)
+                Button {
+                    if let target = message.replyTo { onTapQuote(target) }
+                } label: {
+                    replyQuote(name: name, text: text)
+                }
+                .buttonStyle(.plain)
             }
             content
             if !hasInlineFooter {
@@ -745,7 +772,7 @@ private struct GroupBubble: View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
         HStack(spacing: 4) {
             Text(ChatTime.shortLabel(message.ts, now: context.date))
-                .font(.system(size: 12))
+                .font(.footnote)
                 .foregroundStyle(stampColor)
             if timerOn {
                 Image(systemName: "timer")
@@ -765,10 +792,10 @@ private struct GroupBubble: View {
                 .frame(width: 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .lineLimit(1)
                 Text(text)
-                    .font(.system(size: 15))
+                    .font(.subheadline)
                     .lineLimit(2)
             }
             .foregroundStyle(message.mine ? Color.white : RM.onSurface)
@@ -812,10 +839,10 @@ private struct GroupBubble: View {
     }
 
     private var inlineText: Text {
-        var text = Text(message.body).font(.system(size: 17))
+        var text = Text(message.body).font(.body)
         text = text + Text("  ")
         text = text + Text(ChatTime.shortLabel(message.ts))
-            .font(.system(size: 11))
+            .font(.caption2)
             .foregroundColor(stampColor)
         if timerOn {
             text = text + Text(" ")

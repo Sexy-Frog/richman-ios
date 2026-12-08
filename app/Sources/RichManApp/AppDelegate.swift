@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             CallKitManager.shared.refreshVoIPRegistrationIfNeeded()
         }
         UNUserNotificationCenter.current().delegate = self
+        NotificationManager.shared.registerCategories()
         NotificationManager.shared.registerIfAuthorized()
         // A call push can start the process while the device is locked, before
         // the sealed key material is readable. Recover as soon as it is.
@@ -124,6 +125,23 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        let info = response.notification.request.content.userInfo
+        if response.actionIdentifier == "rm.reply",
+           let text = (response as? UNTextInputNotificationResponse)?.userText,
+           let peer = info["peer"] as? String,
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            await MainActor.run {
+                AppServices.shared.store?.send(to: peer, text: text)
+            }
+            return
+        }
+        if response.actionIdentifier == "rm.read",
+           let peer = info["peer"] as? String {
+            await MainActor.run {
+                AppServices.shared.store?.markReadFromNotification(peer)
+            }
+            return
+        }
         let peer = response.notification.request.content
             .userInfo["peer"] as? String
         await MainActor.run {

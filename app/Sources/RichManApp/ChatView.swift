@@ -32,6 +32,9 @@ struct ChatView: View {
     /// False once the newest bubble scrolls out of view; drives the
     /// Signal-style “jump to latest” arrow.
     @State private var atBottom = true
+    /// Index of the bottom-most row that has been on screen, for the unread
+    /// count on the jump button (Signal shows "new messages" there).
+    @State private var visibleIndex: Int = -1
     @State private var bottomY: CGFloat = .greatestFiniteMagnitude
     @State private var viewportBottom: CGFloat = 0
     @State private var confirmRemove = false
@@ -72,12 +75,13 @@ struct ChatView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { pair in
                             if let unreadDivider, pair.element.id == unreadDivider {
                                 unreadDividerRow
                             }
                             chatRow(pair.element, index: pair.offset)
+                                .padding(.top, rowSpacing(at: pair.offset))
                                 .chatRowBounds(pair.element.id)
                         }
                         if store.isTyping(contact.id) {
@@ -143,15 +147,23 @@ struct ChatView: View {
                         Button {
                             scrollToLatest(proxy)
                         } label: {
-                            Image(systemName: "arrow.down")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(RM.onSurface)
-                                .frame(width: 36, height: 36)
-                                .background(.ultraThinMaterial, in: Circle())
-                                .overlay(
-                                    Circle().stroke(RM.outline, lineWidth: 0.5)
-                                )
-                                .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 14, weight: .semibold))
+                                if unreadBelow > 0 {
+                                    Text("\(unreadBelow)")
+                                        .font(.caption2.weight(.bold))
+                                        .monospacedDigit()
+                                }
+                            }
+                            .foregroundStyle(RM.onSurface)
+                            .padding(.horizontal, unreadBelow > 0 ? 12 : 9)
+                            .frame(height: 36)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(
+                                Capsule().stroke(RM.outline, lineWidth: 0.5)
+                            )
+                            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
                         }
                         .buttonStyle(.plain)
                         .padding(.trailing, 14)
@@ -533,8 +545,27 @@ struct ChatView: View {
         // Defer the store mutation: preference callbacks run inside a layout
         // pass, and publishing from there is undefined behaviour in SwiftUI.
         DispatchQueue.main.async {
+            if visibleIndex != boundary { visibleIndex = boundary }
             store.markRead(contact.id, throughIndex: boundary)
         }
+    }
+
+    private var unreadBelow: Int {
+        guard visibleIndex >= 0, visibleIndex < messages.count - 1 else {
+            return 0
+        }
+        return messages.count - 1 - visibleIndex
+    }
+
+    /// Signal groups consecutive messages from the same sender: 2 pt inside a
+    /// burst, 12 pt when the sender changes or five minutes pass.
+    private func rowSpacing(at index: Int) -> CGFloat {
+        guard index > 0, index < messages.count else { return 0 }
+        let previous = messages[index - 1]
+        let current = messages[index]
+        let sameSender = previous.mine == current.mine
+        let close = abs(current.ts.timeIntervalSince(previous.ts)) < 5 * 60
+        return sameSender && close ? 2 : 12
     }
 
     /// The header/composer and the first LazyVStack layout settle a frame or
@@ -590,6 +621,7 @@ struct ChatView: View {
                         store.toggleReaction(emoji, on: message, in: contact.id)
                     }
                 },
+                onTapQuote: { id in scrollTarget = id },
                 onInfo: { infoMessage = $0 }
             )
             .id(message.id)
@@ -989,6 +1021,7 @@ private struct MessageBubble: View {
     let myReaction: String?
     let onReact: (String) -> Void
     let onRemoveReaction: () -> Void
+    let onTapQuote: (String) -> Void
     let onInfo: (ChatMessage) -> Void
 
     private static let reactionEmojis = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
@@ -1141,11 +1174,11 @@ private struct MessageBubble: View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
         HStack(spacing: 4) {
             Text(ChatTime.shortLabel(message.ts, now: context.date))
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(stampColor)
             if timerOn {
                 Image(systemName: "clock")
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(stampColor)
                     .accessibilityLabel("消えるメッセージ")
             }
@@ -1163,7 +1196,12 @@ private struct MessageBubble: View {
     private var bubble: some View {
         BubbleStack(spacing: 2) {
             if let replyPreview {
-                replyQuote(replyPreview)
+                Button {
+                    if let target = message.replyTo { onTapQuote(target) }
+                } label: {
+                    replyQuote(replyPreview)
+                }
+                .buttonStyle(.plain)
             }
             content
             if !hasInlineFooter {
@@ -1199,11 +1237,11 @@ private struct MessageBubble: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let name = message.replyName, !name.isEmpty {
                     Text(name)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .lineLimit(1)
                 }
                 Text(text)
-                    .font(.system(size: 15))
+                    .font(.subheadline)
                     .lineLimit(2)
             }
             .foregroundStyle(message.mine ? Color.white : RM.onSurface)
@@ -1248,10 +1286,10 @@ private struct MessageBubble: View {
 
     /// Body text with the Signal footer on its last line.
     private var inlineText: Text {
-        var text = Text(message.body).font(.system(size: 17))
+        var text = Text(message.body).font(.body)
         text = text + Text("  ")
         text = text + Text(ChatTime.shortLabel(message.ts))
-            .font(.system(size: 11))
+            .font(.caption2)
             .foregroundColor(stampColor)
         if timerOn {
             text = text + Text(" ")
@@ -1276,7 +1314,7 @@ private struct MessageBubble: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(message.body)
-                    .font(.system(size: 17))
+                    .font(.body)
                     .lineSpacing(3)
                     .foregroundStyle(textColor)
                     .fixedSize(horizontal: false, vertical: true)

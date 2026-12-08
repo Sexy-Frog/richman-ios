@@ -29,6 +29,30 @@ final class NotificationManager {
     }
 
     /// Register for APNs when permission was already granted on a previous run.
+    static let messageCategory = "rm.message"
+
+    /// Inline reply / mark read on the banner, like Signal's notification
+    /// actions. Registered once at launch.
+    func registerCategories() {
+        let reply = UNTextInputNotificationAction(
+            identifier: "rm.reply",
+            title: "返信",
+            options: [],
+            textInputButtonTitle: "送信",
+            textInputPlaceholder: "メッセージ"
+        )
+        let read = UNNotificationAction(
+            identifier: "rm.read", title: "既読にする", options: []
+        )
+        let category = UNNotificationCategory(
+            identifier: Self.messageCategory,
+            actions: [reply, read],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category])
+    }
+
     func registerIfAuthorized() {
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized ||
@@ -49,6 +73,7 @@ final class NotificationManager {
         content.title = showPreview ? name : "TENKI"
         content.body = showPreview ? (preview ?? "新しいメッセージ") : "新しいメッセージ"
         content.sound = notificationSound(for: peerId)
+        content.categoryIdentifier = Self.messageCategory
         if let peerId { content.userInfo["peer"] = peerId }
         add(content)
     }

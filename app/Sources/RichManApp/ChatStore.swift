@@ -2541,6 +2541,18 @@ final class ChatStore: ObservableObject {
         sendReadReceipts(peerId)
     }
 
+    /// Explicit "既読" from a notification action. The foreground guard in
+    /// `markRead` exists to stop automatic receipts; a user tap is explicit.
+    func markReadFromNotification(_ peerId: String) {
+        NotificationManager.shared.cancelUnreadReminder(peerId: peerId)
+        if let i = contacts.firstIndex(where: { $0.id == peerId }) {
+            contacts[i].unread = 0
+            updateBadge()
+            scheduleSave()
+        }
+        sendReadReceipts(peerId)
+    }
+
     /// Signal's read rule (`markVisibleMessagesAsRead`): the oldest rows are
     /// already behind the reader, so everything up to the bottom-most visible
     /// row counts as read. Nothing below that row is ever acknowledged, which
