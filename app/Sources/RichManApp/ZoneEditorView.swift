@@ -25,6 +25,8 @@ struct ZoneEditorView: View {
     @State private var searching = false
     @State private var searchError: String?
     @FocusState private var searchFocused: Bool
+    /// The sheet folds down to the radius row and the save button.
+    @State private var compactSheet = false
 
     private let startsNew: Bool
     private let existingId: UUID?
@@ -32,7 +34,8 @@ struct ZoneEditorView: View {
     /// Kept clear at the top (bar + search) and bottom (sheet) so the marker
     /// sits in the middle of what the user can actually see.
     private let mapTopInset: CGFloat = 132
-    private let mapBottomInset: CGFloat = 372
+    /// Height the sheet occupies. Collapsed, the map gets the space back.
+    private var mapBottomInset: CGFloat { compactSheet ? 238 : 372 }
 
     private var accent: Color { Color(hex: 0x3A76F0) }
     private var deep: Color { Color(hex: 0x2C62D6) }
@@ -147,6 +150,13 @@ struct ZoneEditorView: View {
         .sheet(isPresented: $showLocationPrimer) {
             LocationPrimer().environmentObject(location)
         }
+        // The map has no dark variant yet: keep the chrome light so the sheet
+        // and the map read as one surface.
+        .preferredColorScheme(.light)
+    }
+
+    private func setCompact(_ compact: Bool) {
+        withAnimation(.easeOut(duration: 0.22)) { compactSheet = compact }
     }
 
     // MARK: map furniture
@@ -324,11 +334,37 @@ struct ZoneEditorView: View {
 
     private var bottomSheet: some View {
         VStack(spacing: 12) {
-            Capsule()
-                .fill(RM.onSurfaceVariant.opacity(0.25))
-                .frame(width: 38, height: 5)
-                .padding(.top, 2)
+            Button {
+                setCompact(!compactSheet)
+            } label: {
+                HStack(spacing: 7) {
+                    Capsule()
+                        .fill(RM.onSurfaceVariant.opacity(0.25))
+                        .frame(width: 38, height: 5)
+                    Image(
+                        systemName: compactSheet ? "chevron.up" : "chevron.down"
+                    )
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(RM.onSurfaceVariant)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onEnded { value in
+                        if value.translation.height > 24 {
+                            setCompact(true)
+                        } else if value.translation.height < -24 {
+                            setCompact(false)
+                        }
+                    }
+            )
+            .padding(.top, 2)
 
+            if !compactSheet {
             HStack(spacing: 8) {
                 Image(systemName: "tag.fill")
                     .font(.system(size: 11, weight: .semibold))
@@ -353,6 +389,7 @@ struct ZoneEditorView: View {
                 RM.surfaceVariant,
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
+            }
 
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -392,6 +429,7 @@ struct ZoneEditorView: View {
                 }
             }
 
+            if !compactSheet {
             Slider(
                 value: $radius,
                 in: 50...3000,
@@ -424,6 +462,7 @@ struct ZoneEditorView: View {
                     .buttonStyle(.plain)
                 }
             }
+            }
 
             Button { save() } label: {
                 Text("この範囲に設定")
@@ -443,6 +482,7 @@ struct ZoneEditorView: View {
             }
             .buttonStyle(.plain)
 
+            if !compactSheet {
             Text(
                 insideNow == true
                     ? "現在地はこのゾーンの内側です"
@@ -454,6 +494,7 @@ struct ZoneEditorView: View {
             )
             .lineLimit(1)
             .minimumScaleFactor(0.85)
+            }
         }
         .padding(.horizontal, 18)
         .padding(.top, 8)
