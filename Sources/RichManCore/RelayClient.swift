@@ -458,6 +458,22 @@ public final class RelayClient {
 
     /// Release notes published by the operator. Public data, fetched over the
     /// same relay as everything else (no direct origin call).
+    /// Signal's "message pipe", adapted to HTTP: block until any of the given
+    /// receive mailboxes has mail and report which one woke us. The caller then
+    /// fetches that box normally (decryption needs the per-box sender).
+    public func pollAny(boxes: [String], wait: Int) async throws -> String? {
+        let body = try jsonBody([
+            "boxes": boxes,
+            "wait": max(0, min(wait, 25)),
+        ])
+        let resp = try await postRaw(
+            "v1/fetch/any", body: body, contentType: Self.jsonType
+        )
+        let obj = try jsonObject(resp.body)
+        let box = obj["box"] as? String
+        return (box?.isEmpty == false) ? box : nil
+    }
+
     public func announcements() async throws -> [ReleaseAnnouncement] {
         let resp = try await transport.perform(
             method: "GET", path: "v1/announce",

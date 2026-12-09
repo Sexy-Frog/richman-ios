@@ -90,6 +90,8 @@ final class ChatStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     /// During a call the active peer is long-polled first for low latency.
     private var fastPeer: String?
+    /// Last full sweep of every mailbox (the long-poll covers the hot path).
+    private var lastSweepAt = Date.distantPast
     private var eventHealthy = false
     /// Messages whose first delivery attempt failed. They are retried until
     /// the relay accepts them (Signal keeps a similar outbox).
@@ -739,20 +741,85 @@ final class ChatStore: ObservableObject {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     continue
                 }
-                await self.pollOnce()
-                let delay: UInt64
-                // A socket that exists but has not reported healthy must not
-                // stretch the fallback to 3 s; that was visible as "the banner
-                // arrived, the message did not".
-                let socketLive = self.eventSocket != nil && self.eventHealthy
-                if self.activePeer != nil {
-                    delay = socketLive ? 1_000_000_000 : 500_000_000
-                } else {
-                    delay = socketLive ? 3_000_000_000 : 1_000_000_000
+                guard self.relayService() != nil else {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
                 }
-                try? await Task.sleep(nanoseconds: delay)
+
+                // 1. The conversation on screen: block on its mailbox. A new
+                // message or a read receipt lands within one round trip.
+                if let peer = self.activePeer,
+                   self.contact(peer)?.recvBox != nil {
+                    await self.pollPeerLong(peer, wait: 3)
+                    if Date().timeIntervalSince(self.lastSweepAt) > 4 {
+                        self.lastSweepAt = Date()
+                        await self.pollOnce()
+                    }
+                    continue
+                }
+
+                // 2. Otherwise wait on every mailbox at once (the HTTP form of
+                // Signal's message pipe) instead of polling each in turn.
+                let boxes = self.currentBoxList()
+                if !boxes.isEmpty,
+                   let woken = await self.waitAnyBox(boxes: boxes, wait: 20) {
+                    await self.pollWokenBox(woken)
+                    if Date().timeIntervalSince(self.lastSweepAt) > 30 {
+                        self.lastSweepAt = Date()
+                        await self.pollOnce()
+                    }
+                    continue
+                }
+
+                // 3. No mail for a whole wait window: one ordinary sweep.
+                self.lastSweepAt = Date()
+                await self.pollOnce()
+                let socketLive = self.eventSocket != nil && self.eventHealthy
+                try? await Task.sleep(
+                    nanoseconds: socketLive ? 3_000_000_000 : 1_000_000_000
+                )
             }
         }
+    }
+
+    /// Long-poll one mailbox (open chat). `wait` seconds are spent on the relay.
+    private func pollPeerLong(_ peerId: String, wait: Int) async {
+        guard !polling,
+              let peer = contact(peerId),
+              let text = peer.recvBox,
+              let box = try? Base64URL.decode(text), box.count == 32,
+              let service = relayService() else {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            return
+        }
+        polling = true
+        defer { polling = false }
+        do {
+            let opened = try await service.poll(
+                box: box, knownSender: peerId, wait: wait
+            )
+            for message in opened { await apply(message) }
+            lastSyncAt = Date()
+            lastSyncError = nil
+        } catch {
+            lastSyncError = error.localizedDescription
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+    }
+
+    private func waitAnyBox(boxes: [String], wait: Int) async -> String? {
+        guard let transport = relayTransport else { return nil }
+        return try? await RelayClient(transport: transport)
+            .pollAny(boxes: boxes, wait: wait)
+    }
+
+    private func pollWokenBox(_ boxText: String) async {
+        if let peer = contacts.first(where: { $0.recvBox == boxText })?.id {
+            await pollPeerLong(peer, wait: 0)
+            return
+        }
+        // Directory / invite boxes need the unknown-sender path.
+        await pollOnce()
     }
 
     /// Dedicated low-latency receive loop for the peer on an active call.
@@ -1975,8 +2042,10 @@ final class ChatStore: ObservableObject {
             peerId: peerId, payload: payload, markMid: markMid,
             silent: silent, voip: voip, attempts: 0, createdAt: Date()
         ))
-        // Write the sealed state before returning so a kill cannot drop it.
-        persistNow()
+        // The message itself is already in `messagesByPeer` and the debounced
+        // save picks both up within 300 ms; encrypting the entire state on
+        // every keystroke was the source of the send-time hitch.
+        scheduleSave()
         if flushNow { startOutbox() }
     }
 
