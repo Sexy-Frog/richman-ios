@@ -567,6 +567,13 @@ struct RootView: View {
             wipeLocalData()
             return
         }
+        if inside.contains(where: { $0.action == .recreateAccount }) {
+            // `wipeLocalData` also clears the zones: without that the fresh
+            // account would still be inside the same circle and recreate
+            // itself forever.
+            wipeLocalData()
+            return
+        }
         if inside.contains(where: { $0.action == .clearChats }) {
             store.clearAllMessages()
         }

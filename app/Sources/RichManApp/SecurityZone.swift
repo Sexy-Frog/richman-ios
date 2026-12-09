@@ -9,6 +9,9 @@ struct SecurityZone: Codable, Equatable, Identifiable {
         case lock
         case clearChats
         case clearAccount
+        /// Fresh identity, and the zone settings go with it (otherwise the
+        /// new account stands in the same circle and recreates itself again).
+        case recreateAccount
 
         var id: String { rawValue }
 
@@ -17,6 +20,7 @@ struct SecurityZone: Codable, Equatable, Identifiable {
             case .lock: return "ロックする"
             case .clearChats: return "トークを全部消す"
             case .clearAccount: return "アカウントを消す"
+            case .recreateAccount: return "アカウントを作り直す"
             }
         }
 
@@ -25,6 +29,7 @@ struct SecurityZone: Codable, Equatable, Identifiable {
             case .lock: return "lock.fill"
             case .clearChats: return "bubble.left.and.bubble.right.fill"
             case .clearAccount: return "trash.fill"
+            case .recreateAccount: return "person.crop.circle.badge.plus"
             }
         }
     }

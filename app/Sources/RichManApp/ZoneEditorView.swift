@@ -442,7 +442,13 @@ struct ZoneEditorView: View {
             )
             .tint(accent)
 
-            HStack(spacing: 8) {
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 8),
+                    GridItem(.flexible(), spacing: 8),
+                ],
+                spacing: 8
+            ) {
                 ForEach(SecurityZone.Action.allCases) { item in
                     Button {
                         withAnimation(.easeOut(duration: 0.15)) {
@@ -451,9 +457,11 @@ struct ZoneEditorView: View {
                     } label: {
                         Text(item.label)
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(action == item ? .white : RM.onSurface)
+                            .foregroundStyle(
+                                action == item ? .white : RM.onSurface
+                            )
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .minimumScaleFactor(0.72)
                             .frame(maxWidth: .infinity)
                             .frame(height: 34)
                             .background(
