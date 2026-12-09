@@ -17,6 +17,7 @@ struct ZoneEditorView: View {
     @State private var name: String
     @State private var recenterToken = 0
     @State private var fitToken = 0
+    @State private var focusToken = 0
     @State private var showLocationPrimer = false
     @State private var waitingForInitialFix = false
     @State private var insideNow: Bool?
@@ -69,6 +70,7 @@ struct ZoneEditorView: View {
                     styleURL: MapConfig.styleURL ?? tor.mapStyleURL,
                     recenter: recenterToken,
                     fit: fitToken,
+                    focus: focusToken,
                     topInset: mapTopInset,
                     bottomInset: mapBottomInset
                 )
@@ -606,6 +608,9 @@ struct ZoneEditorView: View {
             latitude: result.lat, longitude: result.lon
         )
         recenterToken += 1
+        // A searched building should fill the frame, not stay a dot on a
+        // city-wide map.
+        focusToken += 1
         results = []
         query = ""
         searchError = nil

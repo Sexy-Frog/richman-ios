@@ -14,6 +14,10 @@ struct ZonePickerMap: UIViewRepresentable {
     /// Bumped when the radius changes on purpose (preset or slider end) so the
     /// camera reframes to keep the whole circle visible.
     var fit: Int = 0
+    /// Bumped when a search result is chosen: zoom in far enough that the
+    /// building itself is recognisable, even if the map was zoomed out.
+    var focus: Int = 0
+    var focusZoom: Double = 17.3
     /// Space kept clear at the top (search bar) and bottom (sheet) so the
     /// camera centre lands in the visible part of the screen.
     var topInset: CGFloat = 0
@@ -52,6 +56,7 @@ struct ZonePickerMap: UIViewRepresentable {
         )
         context.coordinator.lastRecenter = recenter
         context.coordinator.lastFit = fit
+        context.coordinator.lastFocus = focus
         context.coordinator.lastStyleURL = styleURL
         context.coordinator.lastRadius = radius
         context.coordinator.installCircle(
@@ -89,6 +94,14 @@ struct ZonePickerMap: UIViewRepresentable {
             context.coordinator.lastStyleURL = styleURL
             map.styleURL = styleURL
             context.coordinator.circleSource = nil
+        }
+        if focus != context.coordinator.lastFocus {
+            context.coordinator.lastFocus = focus
+            map.setCenter(center, zoomLevel: focusZoom, animated: true)
+            context.coordinator.installCircle(
+                on: map, center: center, radius: radius
+            )
+            applyTilt(on: map, animated: true)
         }
         if fit != context.coordinator.lastFit {
             context.coordinator.lastFit = fit
@@ -132,6 +145,7 @@ struct ZonePickerMap: UIViewRepresentable {
         var parent: ZonePickerMap
         var lastRecenter = 0
         var lastFit = 0
+        var lastFocus = 0
         var didInitialFit = false
         var lastStyleURL: URL?
         var lastRadius: Double = 0
