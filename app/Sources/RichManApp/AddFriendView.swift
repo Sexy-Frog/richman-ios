@@ -19,6 +19,7 @@ struct AddFriendView: View {
     @State private var cardImage: UIImage?
     @State private var scanned = ""
     @State private var pickedItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
     @State private var mode = 0
     @State private var cameraDenied = false
     /// Which background design sits behind the QR. Persisted, so the card
@@ -101,6 +102,11 @@ struct AddFriendView: View {
                 guard let item else { return }
                 Task { await importImage(item) }
             }
+            .photosPicker(
+                isPresented: $showPhotoPicker,
+                selection: $pickedItem,
+                matching: .images
+            )
             .onChange(of: themeIndex) { _ in
                 // Keep the saved / shared card in the chosen design.
                 if let qr { renderCard(qr: qr) }
@@ -144,7 +150,11 @@ struct AddFriendView: View {
             }
             .buttonStyle(.plain)
 
-            PhotosPicker(selection: $pickedItem, matching: .images) {
+            Button {
+                requestPhotoAccess { granted in
+                    if granted { showPhotoPicker = true }
+                }
+            } label: {
                 actionLabel("画像から", "photo.on.rectangle")
             }
             .buttonStyle(.plain)
@@ -159,7 +169,7 @@ struct AddFriendView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("自分のID").font(.caption.weight(.semibold))
-                Text(store.myId)
+                Text(displayId)
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(RM.onSurfaceVariant)
                     .lineLimit(1)
@@ -168,7 +178,7 @@ struct AddFriendView: View {
             }
             Spacer()
             Button {
-                UIPasteboard.general.string = store.myId
+                UIPasteboard.general.string = displayId
                 info = "自分のIDをコピーしました"
             } label: {
                 Image(systemName: "doc.on.doc")
@@ -368,13 +378,18 @@ struct AddFriendView: View {
 
                 Spacer()
 
-                PhotosPicker(selection: $pickedItem, matching: .images) {
+                Button {
+                    requestPhotoAccess { granted in
+                        if granted { showPhotoPicker = true }
+                    }
+                } label: {
                     Image(systemName: "photo")
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 58, height: 58)
                         .background(Color.white.opacity(0.12), in: Circle())
                 }
+                .buttonStyle(.plain)
                 .padding(.bottom, 34)
             }
         }
@@ -478,6 +493,25 @@ struct AddFriendView: View {
                     if ok { info = "画像を保存しました。" }
                     else { error = "画像を保存できませんでした。" }
                 }
+            }
+        }
+    }
+
+    /// Full-library access is asked for explicitly before the picker opens,
+    /// so the photo itself (not just a picker-scoped copy) is readable.
+    private func requestPhotoAccess(_ completion: @escaping (Bool) -> Void) {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .authorized || status == .limited {
+            completion(true)
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { newStatus in
+            DispatchQueue.main.async {
+                let granted = newStatus == .authorized || newStatus == .limited
+                if !granted {
+                    error = "写真へのアクセスが許可されていません。設定アプリ → TENKI → 写真 で「すべての写真」を許可してください。"
+                }
+                completion(granted)
             }
         }
     }

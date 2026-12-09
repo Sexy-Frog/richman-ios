@@ -126,7 +126,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
            AppServices.shared.calls?.phase != .idle {
             return []
         }
-        return [.banner, .sound]
+        // The relay's message push carries no sender (content-free by design),
+        // so a foreground banner cannot tell whether the user is already
+        // reading that chat. The open chat and the talk list refresh instantly
+        // from the same fetch, so stay quiet while the app is in use.
+        return []
     }
 
     /// Tapping a message notification opens that conversation.
