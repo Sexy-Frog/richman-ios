@@ -696,8 +696,22 @@ final class ChatStore: ObservableObject {
     func startEventChannel(url: URL) {
         guard eventSocket == nil else { return }
         let socket = EventSocket(url: url, boxes: currentBoxList()) {
-            [weak self] in
-            Task { await self?.pollOnce() }
+            [weak self] box in
+            Task { @MainActor in
+                guard let self else { return }
+                // The wake names the mailbox, so we fetch exactly one box
+                // instead of sweeping every contact.
+                if let box {
+                    await self.pollWokenBox(box)
+                } else {
+                    await self.pollOnce()
+                }
+            }
+        }
+        socket.onReady = { [weak self] in
+            // Drain whatever arrived while the socket was down, like Signal's
+            // queue drain on connect.
+            Task { @MainActor in await self?.pollOnce() }
         }
         socket.onHealthChange = { [weak self] healthy in
             Task { @MainActor in
@@ -743,6 +757,18 @@ final class ChatStore: ObservableObject {
                 }
                 guard self.relayService() != nil else {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                }
+
+                // 0. Healthy event socket == Signal's message pipe. Wakes
+                // arrive on their own; only sweep now and then for a missed
+                // frame (e.g. a wake during a reconnect).
+                if self.eventSocket != nil, self.eventHealthy {
+                    if Date().timeIntervalSince(self.lastSweepAt) > 30 {
+                        self.lastSweepAt = Date()
+                        await self.pollOnce()
+                    }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
                     continue
                 }
 

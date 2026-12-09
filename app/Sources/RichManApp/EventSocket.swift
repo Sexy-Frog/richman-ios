@@ -7,7 +7,10 @@ import Foundation
 @MainActor
 final class EventSocket {
     private let url: URL
-    private let onWake: () -> Void
+    /// Called with the mailbox that has mail, or nil for a bare "wake".
+    private let onWake: (String?) -> Void
+    /// Called once the relay has accepted our mailbox list (queue drain).
+    var onReady: (() -> Void)?
     private var boxes: [String]
     private var session: URLSession?
     private var task: URLSessionWebSocketTask?
@@ -20,7 +23,7 @@ final class EventSocket {
     private(set) var healthy = false
     var onHealthChange: ((Bool) -> Void)?
 
-    init(url: URL, boxes: [String], onWake: @escaping () -> Void) {
+    init(url: URL, boxes: [String], onWake: @escaping (String?) -> Void) {
         self.url = url
         self.boxes = boxes
         self.onWake = onWake
@@ -78,13 +81,20 @@ final class EventSocket {
                     let message = try await task.receive()
                     if case .string(let text) = message {
                         if text == "wake" {
-                            self?.onWake()
+                            self?.onWake(nil)
+                        } else if let data = text.data(using: .utf8),
+                                  let obj = try? JSONSerialization
+                                      .jsonObject(with: data)
+                                      as? [String: Any],
+                                  let box = obj["box"] as? String {
+                            self?.onWake(box)
                         } else if text == "ready" {
                             self?.retryDelay = 2
                             if self?.healthy != true {
                                 self?.healthy = true
                                 self?.onHealthChange?(true)
                             }
+                            self?.onReady?()
                         }
                     }
                 } catch {
