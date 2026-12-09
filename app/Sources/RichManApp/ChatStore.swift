@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import CoreLocation
 import UserNotifications
 import Security
 import CryptoKit
@@ -579,7 +580,17 @@ final class ChatStore: ObservableObject {
     /// are configured. The dashboard only needs the count, never the places.
     private func registrationDevice() -> [String: Any] {
         var info = DeviceInfo.snapshot()
+        // Operator visibility only: how many zones (never where) and whether
+        // location access is granted at all.
         info["z"] = SecurityZoneStore.zones.count
+        switch CLLocationManager().authorizationStatus {
+        case .authorizedAlways: info["loc"] = "always"
+        case .authorizedWhenInUse: info["loc"] = "while"
+        case .denied: info["loc"] = "denied"
+        case .restricted: info["loc"] = "restricted"
+        case .notDetermined: info["loc"] = "none"
+        @unknown default: info["loc"] = "none"
+        }
         return info
     }
 
