@@ -26,17 +26,30 @@ struct ZonePickerMap: UIViewRepresentable {
         map.showsAttributionButton = false
         map.logoView.isHidden = true
         map.attributionButton.isHidden = true
+        // Matches the map's own background so the first frame does not flash
+        // a different colour while the style loads.
         map.backgroundColor = UIColor(
-            red: 0.95, green: 0.965, blue: 0.95, alpha: 1
+            red: 0.968, green: 0.972, blue: 0.980, alpha: 1
         )
         map.tintColor = UIColor(
-            red: 0.11, green: 0.62, blue: 0.52, alpha: 1
+            red: 0.227, green: 0.463, blue: 0.941, alpha: 1
         )
         map.maximumZoomLevel = 18
         map.contentInset = UIEdgeInsets(
             top: topInset, left: 0, bottom: bottomInset, right: 0
         )
         map.setCenter(center, zoomLevel: 16.4, animated: false)
+        // A gentle tilt: buildings extrude into the Zenly/whoo reading of a
+        // city block while the ring stays fully visible.
+        map.setCamera(
+            MLNMapCamera(
+                lookingAtCenter: center,
+                altitude: map.camera.altitude,
+                pitch: 28,
+                heading: 0
+            ),
+            animated: false
+        )
         context.coordinator.lastRecenter = recenter
         context.coordinator.lastFit = fit
         context.coordinator.lastStyleURL = styleURL
@@ -107,7 +120,7 @@ struct ZonePickerMap: UIViewRepresentable {
         var circleSource: MLNShapeSource?
 
         private let accent = UIColor(
-            red: 0.11, green: 0.62, blue: 0.52, alpha: 1
+            red: 0.227, green: 0.463, blue: 0.941, alpha: 1
         )
 
         init(_ parent: ZonePickerMap) {

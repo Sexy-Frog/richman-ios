@@ -244,7 +244,7 @@ private struct PrivacyZoneSettingsView: View {
                                     .foregroundStyle(.white)
                                     .frame(width: 30, height: 30)
                                     .background(
-                                        Color(hex: 0x1C9E85),
+                                        Color(hex: 0x3A76F0),
                                         in: RoundedRectangle(
                                             cornerRadius: 9, style: .continuous
                                         )
@@ -287,7 +287,7 @@ private struct PrivacyZoneSettingsView: View {
                     Label("ゾーンを追加", systemImage: "plus.circle.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(
-                            Color.adaptive(light: 0x0E7A66, dark: 0x5FD3B8)
+                            Color.adaptive(light: 0x2C62D6, dark: 0x7FA9FF)
                         )
                 }
                 .disabled(zones.count >= 20)

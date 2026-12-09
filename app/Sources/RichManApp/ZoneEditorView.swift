@@ -34,9 +34,9 @@ struct ZoneEditorView: View {
     private let mapTopInset: CGFloat = 132
     private let mapBottomInset: CGFloat = 372
 
-    private var accent: Color { Color(hex: 0x1C9E85) }
-    private var deep: Color { Color(hex: 0x0E7A66) }
-    private var ink: Color { Color(hex: 0x16332D) }
+    private var accent: Color { Color(hex: 0x3A76F0) }
+    private var deep: Color { Color(hex: 0x2C62D6) }
+    private var ink: Color { Color(hex: 0x111315) }
     /// Chrome drawn on white map cards: fixed so dark mode cannot make it
     /// white-on-white.
     private var chromeInk: Color { Color(hex: 0x111315) }
@@ -227,7 +227,7 @@ struct ZoneEditorView: View {
             HStack(spacing: 7) {
                 Image(systemName: "shield.lefthalf.filled")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(deep)
+                    .foregroundStyle(accent)
                 Text("プライバシーゾーン")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
                     .foregroundStyle(ink)
