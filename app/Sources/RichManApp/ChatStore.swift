@@ -90,6 +90,8 @@ final class ChatStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     /// During a call the active peer is long-polled first for low latency.
     private var fastPeer: String?
+    /// Zone count sent with the last registration (-1 = unknown).
+    private var lastRegisteredZones = -1
     /// Last full sweep of every mailbox (the long-poll covers the hot path).
     private var lastSweepAt = Date.distantPast
     private var eventHealthy = false
@@ -573,6 +575,14 @@ final class ChatStore: ObservableObject {
         startPolling()
     }
 
+    /// Registration payload: the device snapshot plus how many privacy zones
+    /// are configured. The dashboard only needs the count, never the places.
+    private func registrationDevice() -> [String: Any] {
+        var info = DeviceInfo.snapshot()
+        info["z"] = SecurityZoneStore.zones.count
+        return info
+    }
+
     private func relayService() -> RelayService? {
         relayServiceInstance
     }
@@ -636,7 +646,7 @@ final class ChatStore: ObservableObject {
             Task {
                 try? await service.registerIdentity(
                     uid: myId, name: registrationName,
-                    device: DeviceInfo.snapshot()
+                    device: registrationDevice()
                 )
             }
             return
@@ -651,13 +661,15 @@ final class ChatStore: ObservableObject {
                 Task {
                     try? await service.registerPush(
                         token: token, boxes: [], uid: myId,
-                        name: registrationName, device: DeviceInfo.snapshot()
+                        name: registrationName, device: registrationDevice()
                     )
                 }
             }
             return
         }
+        let zoneCount = SecurityZoneStore.zones.count
         if !force, boxes == lastRegisteredBoxes,
+           zoneCount == lastRegisteredZones,
            Date().timeIntervalSince(lastPushRegisterAt) < 600 {
             return
         }
@@ -668,7 +680,7 @@ final class ChatStore: ObservableObject {
                     try await service.registerPush(
                         token: token, boxes: Array(boxes),
                         uid: myId, name: registrationName,
-                        device: DeviceInfo.snapshot()
+                        device: registrationDevice()
                     )
                 } catch {
                     ok = false
@@ -685,6 +697,7 @@ final class ChatStore: ObservableObject {
             }
             pushRegistered = ok
             lastRegisteredBoxes = ok ? boxes : []
+            lastRegisteredZones = ok ? zoneCount : -1
             lastPushRegisterAt = ok ? Date() : .distantPast
         }
     }
