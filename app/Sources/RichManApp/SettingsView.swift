@@ -198,6 +198,15 @@ private struct PrivacyZoneSettingsView: View {
     var body: some View {
         Form {
             Section {
+                zoneIntro
+                    .listRowInsets(
+                        EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16)
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+
+            Section {
                 if location.hasPermission {
                     LabeledContent(
                         "位置情報の権限",
@@ -316,6 +325,79 @@ private struct PrivacyZoneSettingsView: View {
                 .environmentObject(tor)
                 .environmentObject(location)
         }
+    }
+
+
+    /// Image-led introduction. One picture, one sentence, three chips: enough
+    /// to explain the feature without turning the screen into documentation.
+    private var zoneIntro: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image("ZoneHero")
+                .resizable()
+                .scaledToFill()
+                .frame(height: 148)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(RM.outline, lineWidth: 1)
+                )
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("着いたら、自動で。")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(RM.onSurface)
+                Text("自宅や職場を円で囲むだけ。内側に入ると、決めた動作を端末内で実行します。")
+                    .font(.footnote)
+                    .foregroundStyle(RM.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 6) {
+                introChip("lock.fill", "自動ロック")
+                introChip("iphone", "端末内で判定")
+                introChip("arrow.triangle.2.circlepath", "いつでも変更")
+            }
+
+            if zones.isEmpty {
+                Button {
+                    editing = nil
+                    creating = true
+                    showZoneEditor = true
+                } label: {
+                    Text("ゾーンを作る")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(RM.primary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background(
+            RM.surface,
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+    }
+
+    private func introChip(_ icon: String, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .bold))
+            Text(text)
+                .font(.system(size: 10.5, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(RM.onSurfaceVariant)
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(RM.surfaceVariant, in: Capsule())
     }
 
     private func remove(_ zone: SecurityZone) {

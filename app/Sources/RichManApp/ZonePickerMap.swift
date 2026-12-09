@@ -57,7 +57,24 @@ struct ZonePickerMap: UIViewRepresentable {
         context.coordinator.installCircle(
             on: map, center: center, radius: radius
         )
+        applyTilt(on: map, animated: false)
         return map
+    }
+
+
+    /// MapLibre resets pitch when the camera is recentred, so re-apply the tilt
+    /// after every camera move. Keeps the altitude (zoom) unchanged.
+    private func applyTilt(on map: MLNMapView, animated: Bool) {
+        guard abs(map.camera.pitch - 28) > 0.5 else { return }
+        map.setCamera(
+            MLNMapCamera(
+                lookingAtCenter: map.centerCoordinate,
+                altitude: map.camera.altitude,
+                pitch: 28,
+                heading: map.camera.heading
+            ),
+            animated: animated
+        )
     }
 
     func updateUIView(_ map: MLNMapView, context: Context) {
@@ -100,6 +117,7 @@ struct ZonePickerMap: UIViewRepresentable {
                 animated: false
             )
         }
+        applyTilt(on: map, animated: false)
         guard recenter != context.coordinator.lastRecenter else { return }
         context.coordinator.lastRecenter = recenter
         map.setCenter(center, zoomLevel: map.zoomLevel, animated: true)
