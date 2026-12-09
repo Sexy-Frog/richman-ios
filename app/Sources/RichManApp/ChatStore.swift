@@ -78,6 +78,8 @@ final class ChatStore: ObservableObject {
     /// Non-nil only when Tor is up and the app is foreground. Every send/poll
     /// goes through this; nil means the chat stays local (Simulator/demo).
     private var relayTransport: RelayTransport?
+    /// Last time the release notes were fetched (throttle).
+    private var lastAnnouncementAt = Date.distantPast
     /// Builds an isolated transport per mailbox (Tor IsolateSOCKSAuth).
     private var relayFactory: (@Sendable (String) -> RelayTransport)?
     /// Kept even after detaching so calls can reattach in the background.
@@ -971,6 +973,7 @@ final class ChatStore: ObservableObject {
             waited += 1
         }
         await pollOnce()
+        await syncAnnouncements()
     }
 
     /// One pass over every mailbox we own: per-contact receive boxes plus
@@ -2860,28 +2863,6 @@ final class ChatStore: ObservableObject {
     ・このアカウントは運営からのお知らせ用です。
     """
 
-    /// One-way notices from the operator. Seeded once per id, so an update
-    /// cannot duplicate them and older installs receive the full list when
-    /// they finally update.
-    private static let officialNotices: [(id: String, body: String)] = [
-        (
-            "official-notice-2026-12-08",
-            """
-            【バージョン 1.2.36 のお知らせ】
-
-            下記の不具合を修正しました。
-
-            ・QRコードの画像から追加した相手に、メッセージが届かないことがある
-            ・追加した相手が「友だち」に表示されないことがある
-            ・トークを開いても最新のメッセージまでスクロールしないことがある
-            ・読んでいないメッセージが既読になることがある
-
-            すでに追加済みでメッセージが届かない場合は、お手数ですが相手を一度削除し、新しいQRコードで追加し直してください。
-
-            App Store の「アップデート」から最新版に更新できます。
-            """
-        )
-    ]
 
     private func seedOfficialIfNeeded() {
         if !contacts.contains(where: { $0.official }) {
@@ -2913,28 +2894,88 @@ final class ChatStore: ObservableObject {
         }
 
         guard contacts.contains(where: { $0.official }) else { return }
-        var noticesChanged = false
-        for notice in Self.officialNotices {
-            let exists = messagesByPeer["official"]?.contains {
-                $0.id == notice.id
-            } ?? false
-            if exists { continue }
-            messagesByPeer["official", default: []].append(
-                ChatMessage(
-                    id: notice.id,
-                    body: notice.body,
-                    mine: false,
-                    ts: Date()
-                )
-            )
-            noticesChanged = true
+        // Release notes are no longer hardcoded: the relay serves them, so a
+        // new version reaches every install without an app update.
+    }
+
+    /// Pull release notes and file each new version into the official chat.
+    /// Throttled to one fetch every six hours unless forced by a push.
+    func syncAnnouncements(force: Bool = false) async {
+        guard loaded, let transport = relayTransport else { return }
+        if !force, Date().timeIntervalSince(lastAnnouncementAt) < 6 * 3600 {
+            return
         }
-        if noticesChanged,
-           let index = contacts.firstIndex(where: { $0.official }) {
-            contacts[index].lastMessage = "運営からのお知らせ"
+        lastAnnouncementAt = Date()
+        let client = RelayClient(transport: transport)
+        guard let list = try? await client.announcements(), !list.isEmpty else {
+            return
+        }
+        var changed = false
+        var notified = Set(
+            UserDefaults.standard.stringArray(forKey: "rm.announcedVersions") ?? []
+        )
+        for item in list.sorted(by: { $0.at < $1.at }) {
+            let mid = "announce-\(item.version)"
+            let exists = messagesByPeer["official"]?.contains { $0.id == mid }
+                ?? false
+            if !exists {
+                seedOfficialIfNeeded()
+                messagesByPeer["official", default: []].append(
+                    ChatMessage(
+                        id: mid,
+                        body: item.body,
+                        mine: false,
+                        ts: Date(
+                            timeIntervalSince1970: TimeInterval(item.at)
+                        )
+                    )
+                )
+                changed = true
+            }
+            if !notified.contains(item.version) {
+                notified.insert(item.version)
+                AnnouncementNotifier.postIfBackground(version: item.version)
+            }
+        }
+        UserDefaults.standard.set(
+            Array(notified), forKey: "rm.announcedVersions"
+        )
+        if changed {
+            if let index = contacts.firstIndex(where: { $0.official }) {
+                contacts[index].lastMessage = "運営からのお知らせ"
+                // A release note is worth a badge: it asks for an update.
+                contacts[index].unread += 1
+            }
             scheduleSave()
+            persistNow()
         }
     }
+
+    #if DEBUG
+    /// Screenshot hook: drop a release note into the official chat without a
+    /// network round trip (`-rm.demo 1 -rm.announce 1`).
+    func seedDemoAnnouncement(version: String, body: String) {
+        seedOfficialIfNeeded()
+        let mid = "announce-\(version)"
+        if messagesByPeer["official"]?.contains(where: { $0.id == mid }) == true {
+            return
+        }
+        messagesByPeer["official", default: []].append(
+            ChatMessage(
+                id: mid,
+                body: body,
+                mine: false,
+                ts: Date().addingTimeInterval(-600)
+            )
+        )
+        if let index = contacts.firstIndex(where: { $0.official }) {
+            contacts[index].lastMessage = "運営からのお知らせ"
+            contacts[index].unread += 1
+        }
+        scheduleSave()
+        persistNow()
+    }
+    #endif
 
     // MARK: disappearing messages
 

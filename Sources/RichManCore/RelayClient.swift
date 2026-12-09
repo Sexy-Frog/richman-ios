@@ -454,6 +454,32 @@ public final class RelayClient {
         return resp.isSuccess ? resp.body : nil
     }
 
+    // MARK: announcements
+
+    /// Release notes published by the operator. Public data, fetched over the
+    /// same relay as everything else (no direct origin call).
+    public func announcements() async throws -> [ReleaseAnnouncement] {
+        let resp = try await transport.perform(
+            method: "GET", path: "v1/announce",
+            contentType: nil, body: nil
+        )
+        guard resp.isSuccess else { return [] }
+        let obj = try jsonObject(resp.body)
+        guard let list = obj["a"] as? [[String: Any]] else { return [] }
+        return list.compactMap { item in
+            guard let version = item["version"] as? String,
+                  let body = item["body"] as? String,
+                  !version.isEmpty, !body.isEmpty else { return nil }
+            return ReleaseAnnouncement(
+                version: version,
+                build: (item["build"] as? Int) ?? 0,
+                kind: (item["kind"] as? String) ?? "fix",
+                body: body,
+                at: (item["at"] as? Int) ?? 0
+            )
+        }
+    }
+
     public func ping() async throws -> Bool {
         let resp = try await transport.perform(method: "GET", path: "healthz", contentType: nil, body: nil)
         return resp.isSuccess
@@ -499,5 +525,24 @@ public struct GeocodeResult: Codable, Identifiable, Sendable, Equatable {
         self.name = name
         self.lat = lat
         self.lon = lon
+    }
+}
+
+
+/// One release note shown in the official chat.
+public struct ReleaseAnnouncement: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { version }
+    public let version: String
+    public let build: Int
+    public let kind: String
+    public let body: String
+    public let at: Int
+
+    public init(version: String, build: Int, kind: String, body: String, at: Int) {
+        self.version = version
+        self.build = build
+        self.kind = kind
+        self.body = body
+        self.at = at
     }
 }

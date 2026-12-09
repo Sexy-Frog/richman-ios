@@ -98,6 +98,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        // Content-free "new release note" wakeup: pull the note now so a
+        // backgrounded install shows the banner without waiting for launch.
+        if let announce = userInfo["a"] as? Int, announce == 1 {
+            Task { @MainActor in
+                await AppServices.shared.store?.syncAnnouncements(force: true)
+                completionHandler(.newData)
+            }
+            return
+        }
         // Content-free "new message" alert with content-available: fetch now
         // instead of waiting for the next poll tick. The banner may already
         // be on screen, so this is what removes the visible lag.

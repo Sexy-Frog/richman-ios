@@ -93,5 +93,22 @@ enum DemoData {
             ),
         ]
         store.seedGroups([group], messages: [group.id: groupMessages])
+
+        if UserDefaults.standard.bool(forKey: "rm.announce") {
+            store.seedDemoAnnouncement(
+                version: "1.2.37",
+                body: """
+                【バージョン 1.2.37 のお知らせ】
+
+                今回のアップデート
+                ・友だち追加のQRコードが、リセットするまで同じコードで使えるようになりました
+                ・QRカードのデザインを6種類から選べるようになりました
+                ・QRコードの読み取り画面を刷新しました
+                ・送信済み・配達済み・既読のマークを改善しました
+
+                App Store の「アップデート」から最新版に更新できます。
+                """
+            )
+        }
     }
 }
