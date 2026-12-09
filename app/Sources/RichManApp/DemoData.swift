@@ -95,6 +95,7 @@ enum DemoData {
         store.seedGroups([group], messages: [group.id: groupMessages])
 
         if UserDefaults.standard.bool(forKey: "rm.announce") {
+            #if DEBUG
             store.seedDemoAnnouncement(
                 version: "1.2.37",
                 body: """
@@ -109,6 +110,7 @@ enum DemoData {
                 App Store の「アップデート」から最新版に更新できます。
                 """
             )
+            #endif
         }
     }
 }

@@ -367,6 +367,26 @@ struct AddFriendView: View {
                     .foregroundStyle(.white)
                     .padding(.top, 16)
 
+                if let error {
+                    Text(error)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.red.opacity(0.72), in: Capsule())
+                        .padding(.horizontal, 24)
+                        .padding(.top, 10)
+                } else if let info {
+                    Text(info)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .padding(.top, 10)
+                }
+
                 Spacer()
 
                 ViewfinderCorners()
