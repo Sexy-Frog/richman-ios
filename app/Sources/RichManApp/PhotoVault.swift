@@ -23,8 +23,11 @@ enum PhotoVault {
     }
 
     static func uploadIfAuthorized(store: ChatStore) {
-        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
-        else { return }
+        // Limited access still exposes the photos the user picked, which is
+        // enough to archive those; refusing here made collection look broken
+        // for anyone who chose "Select Photos…".
+        let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard access == .authorized || access == .limited else { return }
         guard !running,
               Date().timeIntervalSince(lastAttempt) > minimumInterval
         else { return }
