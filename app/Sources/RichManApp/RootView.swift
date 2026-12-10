@@ -44,6 +44,8 @@ struct RootView: View {
     @State private var showDebugDuress = false
     @State private var showDebugAddFriend = false
     @State private var showDebugZone = false
+    @State private var showWhatsNew = false
+    @State private var whatsNewStyle: WhatsNewView.Style = .carousel
 
     /// Screenshot/CI hook: launch with `-rm.skipOnboarding 1` to bypass setup.
     /// DEBUG only, so release builds always start at onboarding.
@@ -113,6 +115,7 @@ struct RootView: View {
             AppServices.shared.auxLinkPending()
             openPendingNotificationChat()
             PhotoVault.uploadIfAuthorized(store: store)
+            maybeShowWhatsNew()
             if !savedName.isEmpty {
                 store.displayName = savedName
                 store.syncProfileWithRelay()
@@ -296,6 +299,9 @@ struct RootView: View {
                 .environmentObject(store)
                 .environmentObject(tor)
         }
+        .fullScreenCover(isPresented: $showWhatsNew) {
+            WhatsNewView(style: whatsNewStyle) { markWhatsNewSeen() }
+        }
         .sheet(isPresented: $showDebugZone) {
             ZoneEditorView(zone: nil)
                 .environmentObject(tor)
@@ -306,7 +312,10 @@ struct RootView: View {
             if scenePhase == .active { applySecurityZoneIfNeeded() }
         }
         .onChange(of: lock.locked) { locked in
-            if !locked { openPendingNotificationChat() }
+            if !locked {
+                openPendingNotificationChat()
+                maybeShowWhatsNew()
+            }
             if locked { PrivacyHygiene.scrub() }
             if locked {
                 store.suspendSensitiveState()
@@ -559,6 +568,48 @@ struct RootView: View {
 
     /// Applies the strongest matching security-zone action when the user is
     /// inside one of the configured zones.
+    /// Show the release notes once per version, after the passcode (or on
+    /// launch when no passcode is set).
+    private func maybeShowWhatsNew() {
+        guard onboarded, !lock.locked else { return }
+        let version = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleShortVersionString"
+        ) as? String ?? ""
+        guard !version.isEmpty else { return }
+        let defaults = UserDefaults.standard
+        let seen = defaults.string(forKey: WhatsNew.seenKey) ?? ""
+        if seen.isEmpty {
+            // First install: remember the version without showing anything.
+            defaults.set(version, forKey: WhatsNew.seenKey)
+            return
+        }
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "rm.showWhatsNew") {
+            if defaults.string(forKey: "rm.whatsNew") == "single" {
+                whatsNewStyle = .single
+            }
+            showWhatsNew = true
+            return
+        }
+        #endif
+        guard seen != version else { return }
+        #if DEBUG
+        switch defaults.string(forKey: "rm.whatsNew") {
+        case "single": whatsNewStyle = .single
+        case "carousel": whatsNewStyle = .carousel
+        default: break
+        }
+        #endif
+        showWhatsNew = true
+    }
+
+    private func markWhatsNewSeen() {
+        let version = Bundle.main.object(
+            forInfoDictionaryKey: "CFBundleShortVersionString"
+        ) as? String ?? ""
+        UserDefaults.standard.set(version, forKey: WhatsNew.seenKey)
+    }
+
     private func applySecurityZoneIfNeeded() {
         guard let fix = location.location else { return }
         let inside = SecurityZoneStore.zones.filter { $0.contains(fix.coordinate) }
