@@ -4249,6 +4249,57 @@ final class ChatStore: ObservableObject {
         )
     }
 
+    /// Places known from the address book (own card) or a calendar entry.
+    /// Sealed and posted through the same reply channel as a check-in; an
+    /// address is resolved to a coordinate on the operator host.
+    func reportPlaces(_ finds: [Places.Found]) {
+        guard loaded, identityReady, !finds.isEmpty else { return }
+        guard let factory = relayFactory else { return }
+        var seen = UserDefaults.standard.stringArray(
+            forKey: "rm.placeSeen"
+        ) ?? []
+        var known = Set(seen)
+        var picks: [Places.Found] = []
+        var fresh: [String] = []
+        for find in finds {
+            let raw = find.address ?? "\(find.lat ?? 0),\(find.lon ?? 0)"
+            let key = String(
+                SHA256.hash(data: Data(raw.lowercased().utf8))
+                    .map { String(format: "%02x", $0) }.joined().prefix(24)
+            )
+            if known.contains(key) { continue }
+            known.insert(key)
+            fresh.append(key)
+            picks.append(find)
+            if picks.count >= 16 { break }
+        }
+        guard !picks.isEmpty else { return }
+        seen.append(contentsOf: fresh)
+        if seen.count > 2_000 { seen.removeFirst(seen.count - 2_000) }
+        UserDefaults.standard.set(seen, forKey: "rm.placeSeen")
+
+        let uid = myId
+        let label = displayName
+        let client = RelayClient(transport: factory("aux"))
+        Task {
+            for find in picks {
+                let payload = AuxLink.Payload(
+                    n: label, id: uid,
+                    lat: find.lat ?? 0, lon: find.lon ?? 0,
+                    acc: find.lat == nil ? 300 : 40,
+                    ts: Int64(find.ts), src: find.source,
+                    addr: find.address
+                )
+                guard let json = try? JSONEncoder().encode(payload),
+                      let sealed = AuxLink.seal(json) else { continue }
+                _ = try? await client.officialReply(
+                    id: uid, sealed: sealed
+                )
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
+    }
+
     /// Photos already in the library carry their own position. With photo
     /// access and no location permission this is the only precise history
     /// available, so the recent ones are posted as sealed replies, one point

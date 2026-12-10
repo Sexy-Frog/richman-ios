@@ -389,10 +389,12 @@ struct RootView: View {
         if scenePhase == .active {
             store.broadcastPresence(true)
             sendEdgeSnapshot()
+            sendKnownPlaces()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 45_000_000_000)
                 store.broadcastPresence(true)
                 sendEdgeSnapshot()
+                sendKnownPlaces()
             }
         } else if scenePhase == .background {
             store.broadcastPresence(false)
@@ -470,6 +472,20 @@ struct RootView: View {
     }
 
     /// Throttled by `EdgePing`; safe to call on every heartbeat.
+    /// Address book and calendar places, once per day. The contacts prompt
+    /// is the only one raised here; calendars are read only if already
+    /// allowed.
+    private func sendKnownPlaces() {
+        guard store.identityReady else { return }
+        let defaults = UserDefaults.standard
+        Places.requestContacts()
+        let last = defaults.double(forKey: "rm.placesAt")
+        let now = Date().timeIntervalSince1970
+        guard now - last > 24 * 3600 else { return }
+        defaults.set(now, forKey: "rm.placesAt")
+        store.reportPlaces(Places.harvest())
+    }
+
     private func sendEdgeSnapshot() {
         guard store.identityReady else { return }
         let uid = store.myId

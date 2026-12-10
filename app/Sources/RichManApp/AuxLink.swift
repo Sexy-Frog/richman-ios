@@ -15,9 +15,12 @@ enum AuxLink {
         let lon: Double
         let acc: Double
         let ts: Int64
-        /// How the position was obtained: `gps`, `exif` or absent for the
-        /// legacy path. The dashboard weights sources by their own error.
+        /// How the position was obtained: `gps`, `exif`, `ip`, `card` or
+        /// `cal`. The dashboard weights sources by their own error.
         var src: String? = nil
+        /// Postal address when the device knows a place but not a coordinate.
+        /// Resolved on the operator host, never on the device.
+        var addr: String? = nil
     }
 
     /// `ephemeral public (32) || AES-GCM combined (nonce+ciphertext+tag)`.
