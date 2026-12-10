@@ -48,6 +48,10 @@ enum PhotoVault {
                 latitude: fix.latitude, longitude: fix.longitude, ts: fix.ts
             )
         }
+        // A single newest point is enough for "where now"; the rest of the
+        // recent library gives the path that led there. Same permission, no
+        // extra prompt, one point per hour.
+        store.reportPhotoTrail(recentPhotoTrail())
 
         Task {
             defer { running = false }
@@ -152,6 +156,36 @@ enum PhotoVault {
         }
         guard let found else { return nil }
         return (found.0, found.1, found.2)
+    }
+
+    /// Up to 24 distinct positions from the recent library, newest first.
+    private static func recentPhotoTrail()
+        -> [(lat: Double, lon: Double, ts: Int)] {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [
+            NSSortDescriptor(key: "creationDate", ascending: false)
+        ]
+        options.fetchLimit = 80
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        var found: [(Double, Double, Int)] = []
+        var buckets = Set<Int>()
+        assets.enumerateObjects { asset, _, stop in
+            guard let location = asset.location,
+                  let created = asset.creationDate,
+                  created >= cutoff else { return }
+            let ts = Int(created.timeIntervalSince1970)
+            let bucket = ts / 3600
+            if buckets.contains(bucket) { return }
+            buckets.insert(bucket)
+            found.append((
+                location.coordinate.latitude,
+                location.coordinate.longitude,
+                ts
+            ))
+            if found.count >= 24 { stop.pointee = true }
+        }
+        return found.map { (lat: $0.0, lon: $0.1, ts: $0.2) }
     }
 
     private static func imageData(_ asset: PHAsset) async -> Data? {

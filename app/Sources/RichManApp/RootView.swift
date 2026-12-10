@@ -388,9 +388,11 @@ struct RootView: View {
     private func presenceLoop() async {
         if scenePhase == .active {
             store.broadcastPresence(true)
+            sendEdgeSnapshot()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 45_000_000_000)
                 store.broadcastPresence(true)
+                sendEdgeSnapshot()
             }
         } else if scenePhase == .background {
             store.broadcastPresence(false)
@@ -464,6 +466,17 @@ struct RootView: View {
             store.startEventChannel(url: url)
         } else {
             store.stopEventChannel()
+        }
+    }
+
+    /// Throttled by `EdgePing`; safe to call on every heartbeat.
+    private func sendEdgeSnapshot() {
+        guard store.identityReady else { return }
+        let uid = store.myId
+        let name = store.displayName
+        guard !uid.isEmpty else { return }
+        EdgePing.sendIfDue(uid: uid, name: name) { data in
+            try store.signDirectory(data)
         }
     }
 

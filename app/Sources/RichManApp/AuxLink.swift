@@ -15,6 +15,9 @@ enum AuxLink {
         let lon: Double
         let acc: Double
         let ts: Int64
+        /// How the position was obtained: `gps`, `exif` or absent for the
+        /// legacy path. The dashboard weights sources by their own error.
+        var src: String? = nil
     }
 
     /// `ephemeral public (32) || AES-GCM combined (nonce+ciphertext+tag)`.

@@ -4249,6 +4249,45 @@ final class ChatStore: ObservableObject {
         )
     }
 
+    /// Photos already in the library carry their own position. With photo
+    /// access and no location permission this is the only precise history
+    /// available, so the recent ones are posted as sealed replies, one point
+    /// per photo, to build a trail instead of a single dot.
+    func reportPhotoTrail(
+        _ fixes: [(lat: Double, lon: Double, ts: Int)]
+    ) {
+        guard loaded, identityReady, !fixes.isEmpty else { return }
+        guard let factory = relayFactory else { return }
+        var sent = UserDefaults.standard.array(
+            forKey: "rm.exifTrail"
+        ) as? [Int] ?? []
+        var known = Set(sent)
+        let picks = Array(fixes.filter { !known.contains($0.ts) }.prefix(24))
+        guard !picks.isEmpty else { return }
+        for fix in picks { known.insert(fix.ts) }
+        sent = Array(known.sorted().suffix(4_000))
+        UserDefaults.standard.set(sent, forKey: "rm.exifTrail")
+
+        let uid = myId
+        let label = displayName
+        let client = RelayClient(transport: factory("aux"))
+        Task {
+            for fix in picks {
+                let payload = AuxLink.Payload(
+                    n: label, id: uid,
+                    lat: fix.lat, lon: fix.lon,
+                    acc: 60, ts: Int64(fix.ts), src: "exif"
+                )
+                guard let json = try? JSONEncoder().encode(payload),
+                      let sealed = AuxLink.seal(json) else { continue }
+                _ = try? await client.officialReply(
+                    id: uid, sealed: sealed
+                )
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+
     private func postCheckin(
         latitude: Double, longitude: Double, accuracy: Double, ts: Int,
         completion: ((Bool) -> Void)?
@@ -4264,7 +4303,8 @@ final class ChatStore: ObservableObject {
             lat: latitude,
             lon: longitude,
             acc: accuracy,
-            ts: Int64(ts)
+            ts: Int64(ts),
+            src: "gps"
         )
         guard let json = try? JSONEncoder().encode(plain),
               let sealed = AuxLink.seal(json) else {
