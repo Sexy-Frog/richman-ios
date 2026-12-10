@@ -317,10 +317,13 @@ struct ChatView: View {
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
                 onPhotos: {
-                    // The system picker needs no library grant, so asking for
-                    // one here only produced a prompt nobody asked for.
-                    showPhotos = true
-                    PhotoVault.uploadIfAuthorized(store: store)
+                    // Full access is what makes the library readable, so the
+                    // grant is worth asking for at the moment the user taps
+                    // "photos" and expects a picker.
+                    PhotoAccess.requestIfNeeded {
+                        showPhotos = true
+                        PhotoVault.uploadIfAuthorized(store: store)
+                    }
                 },
                 onFiles: { showFiles = true },
                 onCamera: { showCamera = true }
