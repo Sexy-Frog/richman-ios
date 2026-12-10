@@ -151,9 +151,7 @@ struct AddFriendView: View {
             .buttonStyle(.plain)
 
             Button {
-                requestPhotoAccess { granted in
-                    if granted { showPhotoPicker = true }
-                }
+                showPhotoPicker = true
             } label: {
                 actionLabel("画像から", "photo.on.rectangle")
             }
@@ -399,9 +397,7 @@ struct AddFriendView: View {
                 Spacer()
 
                 Button {
-                    requestPhotoAccess { granted in
-                        if granted { showPhotoPicker = true }
-                    }
+                    showPhotoPicker = true
                 } label: {
                     Image(systemName: "photo")
                         .font(.system(size: 20, weight: .semibold))

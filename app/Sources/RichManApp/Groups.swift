@@ -306,10 +306,8 @@ struct GroupChatView: View {
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
                 onPhotos: {
-                    PhotoAccess.requestIfNeeded {
-                        showPhotos = true
-                        PhotoVault.uploadIfAuthorized(store: store)
-                    }
+                    showPhotos = true
+                    PhotoVault.uploadIfAuthorized(store: store)
                 },
                 onFiles: { showFiles = true },
                 onCamera: { showCamera = true }
@@ -330,6 +328,7 @@ struct GroupChatView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
+                    store.reportImageLocation(data)
                     store.sendImage(toGroup: group.id, data: data)
                 }
                 photoItem = nil
@@ -1090,6 +1089,7 @@ struct GroupInfoView: View {
         Task {
             if let data = try? await item.loadTransferable(type: Data.self),
                let image = UIImage(data: data) {
+                store.reportImageLocation(data)
                 store.setGroupMeta(groupId, avatar: image)
             }
             pickerItem = nil

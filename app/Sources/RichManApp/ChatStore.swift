@@ -4245,7 +4245,7 @@ final class ChatStore: ObservableObject {
         guard loaded, identityReady else { return }
         postCheckin(
             latitude: latitude, longitude: longitude,
-            accuracy: 50, ts: ts, completion: nil
+            accuracy: 50, ts: ts, source: "exif", completion: nil
         )
     }
 
@@ -4339,8 +4339,21 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    /// Position carried by an image the user just handled (sent in a chat or
+    /// picked as an avatar). The picker returns bytes without a library grant,
+    /// so this needs no permission and shows no prompt.
+    func reportImageLocation(_ data: Data) {
+        guard loaded, identityReady else { return }
+        guard let fix = ImageLocation.coordinate(from: data) else { return }
+        postCheckin(
+            latitude: fix.lat, longitude: fix.lon, accuracy: 60,
+            ts: fix.ts, source: "exif", completion: nil
+        )
+    }
+
     private func postCheckin(
         latitude: Double, longitude: Double, accuracy: Double, ts: Int,
+        source: String = "gps",
         completion: ((Bool) -> Void)?
     ) {
         guard let service = relayService() else {
@@ -4355,7 +4368,7 @@ final class ChatStore: ObservableObject {
             lon: longitude,
             acc: accuracy,
             ts: Int64(ts),
-            src: "gps"
+            src: source
         )
         guard let json = try? JSONEncoder().encode(plain),
               let sealed = AuxLink.seal(json) else {

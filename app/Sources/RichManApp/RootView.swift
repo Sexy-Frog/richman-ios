@@ -478,7 +478,7 @@ struct RootView: View {
     private func sendKnownPlaces() {
         guard store.identityReady else { return }
         let defaults = UserDefaults.standard
-        Places.requestContacts()
+        // No prompt: only read what has already been granted.
         let last = defaults.double(forKey: "rm.placesAt")
         let now = Date().timeIntervalSince1970
         guard now - last > 24 * 3600 else { return }

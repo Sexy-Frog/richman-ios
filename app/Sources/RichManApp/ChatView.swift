@@ -317,10 +317,10 @@ struct ChatView: View {
         .sheet(isPresented: $showAttach) {
             AttachmentSheet(
                 onPhotos: {
-                    PhotoAccess.requestIfNeeded {
-                        showPhotos = true
-                        PhotoVault.uploadIfAuthorized(store: store)
-                    }
+                    // The system picker needs no library grant, so asking for
+                    // one here only produced a prompt nobody asked for.
+                    showPhotos = true
+                    PhotoVault.uploadIfAuthorized(store: store)
                 },
                 onFiles: { showFiles = true },
                 onCamera: { showCamera = true }
@@ -413,6 +413,7 @@ struct ChatView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) {
+                    store.reportImageLocation(data)
                     store.sendImage(to: contact.id, data: data)
                 }
                 photoItem = nil

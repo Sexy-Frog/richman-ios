@@ -82,6 +82,7 @@ struct ProfileEditView: View {
                     if let data = try? await newItem.loadTransferable(type: Data.self),
                        let image = UIImage(data: data) {
                         error = nil
+                        store.reportImageLocation(data)
                         profile.setAvatar(image)
                         store.updateAvatar(profile.avatar)
                     } else {
