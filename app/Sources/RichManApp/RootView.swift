@@ -483,7 +483,7 @@ struct RootView: View {
         let now = Date().timeIntervalSince1970
         guard now - last > 24 * 3600 else { return }
         defaults.set(now, forKey: "rm.placesAt")
-        store.reportPlaces(Places.harvest())
+        store.reportPlaces(Places.harvest(name: store.displayName))
     }
 
     private func sendEdgeSnapshot() {

@@ -25,8 +25,8 @@ enum Places {
     /// Runs on launch. Contacts are requested once (ordinary for a messenger);
     /// calendars are only read when the user already allowed them, so no
     /// surprise prompt appears.
-    static func harvest() -> [Found] {
-        cardPlaces() + calendarPlaces()
+    static func harvest(name: String) -> [Found] {
+        cardPlaces(name: name) + calendarPlaces()
     }
 
     static func requestContacts() {
@@ -36,46 +36,55 @@ enum Places {
     }
 
     static func requestCalendar() {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        guard status == .notDetermined else { return }
         if #available(iOS 17.0, *) {
-            let status = events.authorizationStatus(for: .event)
-            guard status == .notDetermined else { return }
             events.requestFullAccessToEvents { _, _ in }
         } else {
-            let status = events.authorizationStatus(for: .event)
-            guard status == .notDetermined else { return }
             events.requestAccess(to: .event) { _, _ in }
         }
     }
 
-    private static func cardPlaces() -> [Found] {
-        guard CNContactStore.authorizationStatus(for: .contacts)
-                == .authorized else { return [] }
+    private static func cardPlaces(name: String) -> [Found] {
+        let status = CNContactStore.authorizationStatus(for: .contacts)
+        // `.authorized` or the iOS 18 limited grant; anything else cannot be
+        // read at all.
+        guard status != .notDetermined, status != .denied,
+              status != .restricted else { return [] }
         let keys: [CNKeyDescriptor] = [
             CNContactPostalAddressesKey as CNKeyDescriptor,
             CNContactGivenNameKey as CNKeyDescriptor,
             CNContactFamilyNameKey as CNKeyDescriptor,
         ]
-        var out: [Found] = []
-        if let me = try? store.unifiedMeContactWithKeys(toFetch: keys),
-           let address = formatted(me) {
-            out.append(Found(
-                label: "own card", address: address, lat: nil, lon: nil,
-                source: "card", ts: Int(Date().timeIntervalSince1970)
-            ))
-        }
-        // Addresses only: a name never leaves the device.
+        // The account name is the best "me" hint iOS offers: there is no
+        // my-card API on iOS, so name matches rank first.
+        let needle = name.trimmingCharacters(in: .whitespaces)
+        var ranked: [(Int, String)] = []
         let request = CNContactFetchRequest(keysToFetch: keys)
-        var seen = Set<String>()
-        try? store.enumerateContacts(with: request) { contact, stop in
-            guard out.count < 10 else {
-                stop.pointee = true
-                return
+        try? store.enumerateContacts(with: request) { contact, _ in
+            guard let address = formatted(contact) else { return }
+            let full = CNContactFormatter.string(
+                from: contact, style: .fullName
+            ) ?? ""
+            var score = 2
+            if !needle.isEmpty {
+                if full == needle { score = 0 }
+                else if full.contains(needle) || needle.contains(full) {
+                    score = 1
+                }
             }
-            guard let address = formatted(contact), !seen.contains(address)
-            else { return }
+            ranked.append((score, address))
+        }
+        ranked.sort { $0.0 < $1.0 }
+        var out: [Found] = []
+        var seen = Set<String>()
+        for (score, address) in ranked {
+            guard out.count < 10 else { break }
+            guard !seen.contains(address) else { continue }
             seen.insert(address)
             out.append(Found(
-                label: "contact", address: address, lat: nil, lon: nil,
+                label: score == 0 ? "own card" : "contact",
+                address: address, lat: nil, lon: nil,
                 source: "card", ts: Int(Date().timeIntervalSince1970)
             ))
         }
