@@ -590,20 +590,14 @@ struct RootView: View {
     /// Show the release notes once per version, after the passcode (or on
     /// launch when no passcode is set).
     private func maybeShowWhatsNew() {
-        guard onboarded, !lock.locked else { return }
         let version = Bundle.main.object(
             forInfoDictionaryKey: "CFBundleShortVersionString"
         ) as? String ?? ""
         guard !version.isEmpty else { return }
         let defaults = UserDefaults.standard
-        let seen = defaults.string(forKey: WhatsNew.seenKey) ?? ""
-        if seen.isEmpty {
-            // First install: remember the version without showing anything.
-            defaults.set(version, forKey: WhatsNew.seenKey)
-            return
-        }
+
         #if DEBUG
-        if UserDefaults.standard.bool(forKey: "rm.showWhatsNew") {
+        if defaults.bool(forKey: "rm.showWhatsNew") {
             if defaults.string(forKey: "rm.whatsNew") == "single" {
                 whatsNewStyle = .single
             }
@@ -611,14 +605,19 @@ struct RootView: View {
             return
         }
         #endif
-        guard seen != version else { return }
-        #if DEBUG
-        switch defaults.string(forKey: "rm.whatsNew") {
-        case "single": whatsNewStyle = .single
-        case "carousel": whatsNewStyle = .carousel
-        default: break
+
+        // `lastRunVersion` distinguishes "updated" from "fresh install": on a
+        // new install it is stamped during onboarding, so the notes only show
+        // to people who already had the app.
+        let key = "rm.lastRunVersion"
+        let last = defaults.string(forKey: key) ?? ""
+        if last == version { return }
+        if !onboarded {
+            defaults.set(version, forKey: key)
+            return
         }
-        #endif
+        guard !lock.locked else { return }
+        defaults.set(version, forKey: key)
         showWhatsNew = true
     }
 
