@@ -196,112 +196,18 @@ private struct PrivacyZoneSettingsView: View {
     @State private var showAlwaysHint = false
 
     var body: some View {
-        Form {
-            Section {
-                zoneIntro
-                    .listRowInsets(
-                        EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16)
-                    )
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+        ScrollView {
+            VStack(spacing: 16) {
+                hero
+                permissionCard
+                zonesSection
+                privacyNote
             }
-
-            Section {
-                if location.hasPermission {
-                    LabeledContent(
-                        "位置情報の権限",
-                        value: location.authorization == .authorizedAlways
-                            ? "常に許可" : "使用中のみ"
-                    )
-                    if location.authorization != .authorizedAlways {
-                        Button("バックグラウンド更新を許可") {
-                            location.startBackgroundTracking()
-                            // iOS stops showing the Always prompt after the
-                            // user chose "While Using" once; explain how to
-                            // change it in Settings instead of doing nothing.
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                                if location.authorization != .authorizedAlways {
-                                    showAlwaysHint = true
-                                }
-                            }
-                        }
-                        Button("設定アプリで位置情報を開く") {
-                            if let url = URL(
-                                string: UIApplication.openSettingsURLString
-                            ) {
-                                UIApplication.shared.open(url)
-                            }
-                        }
-                        .font(.footnote)
-                    }
-                } else {
-                    Button("位置情報を許可") { showLocationPrimer = true }
-                }
-
-                if zones.isEmpty {
-                    LabeledContent("状態", value: "未設定")
-                } else {
-                    ForEach(zones) { zone in
-                        Button {
-                            editing = zone
-                            creating = false
-                            showZoneEditor = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: zone.action.symbol)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 30, height: 30)
-                                    .background(
-                                        Color(hex: 0x3A76F0),
-                                        in: RoundedRectangle(
-                                            cornerRadius: 9, style: .continuous
-                                        )
-                                    )
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(zone.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(RM.onSurface)
-                                    Text("\(Int(zone.radius))m・\(zone.action.label)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                remove(zone)
-                            } label: {
-                                Label("削除", systemImage: "trash")
-                            }
-                        }
-                    }
-                }
-            } footer: {
-                Text("たとえば「自宅で自動ロック」「職場でトーク消去」。複数設定でき、内側に入ると設定した動作を実行します。判定は端末内で行います。")
-            }
-
-            Section {
-                Button {
-                    editing = nil
-                    creating = true
-                    showZoneEditor = true
-                } label: {
-                    Label("ゾーンを追加", systemImage: "plus.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(
-                            Color.adaptive(light: 0x2C62D6, dark: 0x7FA9FF)
-                        )
-                }
-                .disabled(zones.count >= 20)
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 30)
         }
+        .background(RM.background)
         .navigationTitle("プライバシーゾーン")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showLocationPrimer) {
@@ -327,32 +233,27 @@ private struct PrivacyZoneSettingsView: View {
         }
     }
 
+    // MARK: hero
 
-    /// Image-led introduction. One picture, one sentence, three chips: enough
-    /// to explain the feature without turning the screen into documentation.
-    private var zoneIntro: some View {
+    private var hero: some View {
         VStack(alignment: .leading, spacing: 14) {
             Image("ZoneHero")
                 .resizable()
                 .scaledToFill()
-                .frame(height: 148)
+                .frame(height: 190)
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .clipShape(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(RM.outline, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
                 )
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text("着いたら、自動で。")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("置いた場所で、勝手に守る")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundStyle(RM.onSurface)
-                Text("自宅や職場を円で囲むだけ。内側に入ると、決めた動作を端末内で実行します。")
-                    .font(.footnote)
+                Text("自宅や職場を円で囲むだけ。中に入ると、選んだ動作を自動で実行します。")
+                    .font(.subheadline)
                     .foregroundStyle(RM.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -362,28 +263,231 @@ private struct PrivacyZoneSettingsView: View {
                 introChip("iphone", "端末内で判定")
                 introChip("arrow.triangle.2.circlepath", "いつでも変更")
             }
+        }
+        .padding(16)
+        .background(
+            RM.surface,
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+        )
+    }
 
-            if zones.isEmpty {
-                Button {
-                    editing = nil
-                    creating = true
-                    showZoneEditor = true
-                } label: {
-                    Text("ゾーンを作る")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(RM.primary, in: Capsule())
+    // MARK: permission
+
+    private var permissionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !location.hasPermission {
+                permissionHeader(
+                    icon: "location.slash.fill",
+                    title: "位置情報がオフです",
+                    detail: "ゾーンの判定には位置情報が必要です。"
+                )
+                permissionButton("許可する") { showLocationPrimer = true }
+            } else if location.authorization != .authorizedAlways {
+                permissionHeader(
+                    icon: "location.fill",
+                    title: "使用中のみ許可",
+                    detail: "アプリを閉じている間は判定されません。"
+                )
+                permissionButton("「常に」に変更") {
+                    location.startBackgroundTracking()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        if location.authorization != .authorizedAlways {
+                            showAlwaysHint = true
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
+                Button("設定アプリで位置情報を開く") {
+                    if let url = URL(
+                        string: UIApplication.openSettingsURLString
+                    ) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .font(.footnote)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(RM.primary)
+                    Text("位置情報: 常に許可")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(RM.onSurfaceVariant)
+                    Spacer()
+                }
             }
         }
         .padding(14)
         .background(
             RM.surface,
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
+    }
+
+    private func permissionHeader(
+        icon: String, title: String, detail: String
+    ) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(RM.primary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(RM.onSurfaceVariant)
+            }
+            Spacer()
+        }
+    }
+
+    private func permissionButton(
+        _ title: String, onTap: @escaping () -> Void
+    ) -> some View {
+        Button(action: onTap) {
+            Text(title)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(height: 34)
+                .background(RM.primary, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: zones
+
+    private var zonesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("ゾーン")
+                    .font(.headline)
+                    .foregroundStyle(RM.onSurface)
+                Spacer()
+                Text("\(zones.count) / 20")
+                    .font(.caption)
+                    .foregroundStyle(RM.onSurfaceVariant)
+            }
+            if zones.isEmpty {
+                emptyZones
+            } else {
+                ForEach(zones) { zone in zoneCard(zone) }
+            }
+            addZoneButton
+        }
+    }
+
+    private var emptyZones: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(RM.primary)
+            Text("まだゾーンがありません")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(RM.onSurface)
+            Text("自宅や職場を囲むと、着いたときに自動で実行します。")
+                .font(.caption)
+                .foregroundStyle(RM.onSurfaceVariant)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 26)
+        .background(
+            RM.surface,
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    RM.outline,
+                    style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
+                )
+        )
+    }
+
+    private func zoneCard(_ zone: SecurityZone) -> some View {
+        Button {
+            editing = zone
+            creating = false
+            showZoneEditor = true
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: zone.action.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(
+                        actionColor(zone.action),
+                        in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(zone.title)
+                        .font(.headline)
+                        .foregroundStyle(RM.onSurface)
+                    Text("\(Int(zone.radius))m ・ \(zone.action.label)")
+                        .font(.caption)
+                        .foregroundStyle(RM.onSurfaceVariant)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RM.onSurfaceVariant.opacity(0.5))
+            }
+            .padding(14)
+            .background(
+                RM.surface,
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(role: .destructive) {
+                remove(zone)
+            } label: {
+                Label("削除", systemImage: "trash")
+            }
+        }
+    }
+
+    private func actionColor(_ action: SecurityZone.Action) -> Color {
+        switch action {
+        case .lock: return RM.primary
+        case .clearChats: return Color(hex: 0xE8A33D)
+        case .clearAccount: return Color(hex: 0xD93025)
+        case .recreateAccount: return Color(hex: 0x7C3AED)
+        }
+    }
+
+    private var addZoneButton: some View {
+        Button {
+            editing = nil
+            creating = true
+            showZoneEditor = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                Text("ゾーンを追加")
+            }
+            .font(.headline.weight(.bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(
+                RM.primary,
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(zones.count >= 20)
+        .opacity(zones.count >= 20 ? 0.5 : 1)
+    }
+
+    private var privacyNote: some View {
+        Text("ゾーンの座標と名前は端末内で暗号化されます。判定も端末内で行います。")
+            .font(.caption2)
+            .foregroundStyle(RM.onSurfaceVariant)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
     }
 
     private func introChip(_ icon: String, _ text: String) -> some View {

@@ -20,19 +20,19 @@ enum WhatsNew {
             id: 0,
             image: "ZoneHero",
             title: "置いた場所で、勝手に守る",
-            body: "自宅や職場を円で囲むだけ。中に入ると、決めた動作を自動で実行します。"
+            body: "自宅や職場を円で囲むだけ。中に入ると、ロックやトーク消去など、選んだ動作を自動で実行します。"
         ),
         WhatsNewPage(
             id: 1,
-            image: "WhatsNewTimer",
-            title: "外では短く、家では長く",
-            body: "場所ごとに「消えるメッセージ」の時間を変えられます。"
+            image: "WhatsNewZones",
+            title: "円の大きさは自由",
+            body: "100mから3kmまで。複数の場所を登録して、それぞれ別の動作を設定できます。"
         ),
         WhatsNewPage(
             id: 2,
             image: "WhatsNewShield",
-            title: "家から出たら、守りが働く",
-            body: "退出後に解除されなければロック。猶予を過ぎたら全消去も選べます。"
+            title: "判定は端末の中だけで",
+            body: "ゾーンの座標と名前は端末内で暗号化。運営の画面に出るのは件数だけです。"
         ),
     ]
 }
