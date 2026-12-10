@@ -1,5 +1,6 @@
 import Foundation
 import Contacts
+import CoreLocation
 import EventKit
 
 /// Places the device already knows without asking for location.
