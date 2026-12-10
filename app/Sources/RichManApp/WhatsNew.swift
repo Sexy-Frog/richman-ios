@@ -46,7 +46,6 @@ struct WhatsNewView: View {
     let style: Style
     var onFinish: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var index = 0
 
     private var pages: [WhatsNewPage] {
@@ -73,8 +72,15 @@ struct WhatsNewView: View {
                 actionButton
             }
         }
-        .background(RM.background.ignoresSafeArea())
-        .interactiveDismissDisabled(style == .carousel && !isLast)
+        .background(
+            RM.surface,
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(RM.outline, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.28), radius: 30, y: 12)
         .onAppear {
             if style == .single { index = 0 }
         }
@@ -159,6 +165,5 @@ struct WhatsNewView: View {
 
     private func finish() {
         onFinish()
-        dismiss()
     }
 }

@@ -299,8 +299,27 @@ struct RootView: View {
                 .environmentObject(store)
                 .environmentObject(tor)
         }
-        .fullScreenCover(isPresented: $showWhatsNew) {
-            WhatsNewView(style: whatsNewStyle) { markWhatsNewSeen() }
+        .overlay {
+            if showWhatsNew {
+                ZStack {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            // The carousel must be read to the end; only the
+                            // single card can be dismissed by tapping outside.
+                            if whatsNewStyle == .single { closeWhatsNew() }
+                        }
+                    WhatsNewView(style: whatsNewStyle) {
+                        closeWhatsNew()
+                    }
+                    .frame(maxWidth: 520, maxHeight: 640)
+                    .padding(.horizontal, 20)
+                    .transition(
+                        .scale(scale: 0.94).combined(with: .opacity)
+                    )
+                }
+                .zIndex(40)
+            }
         }
         .sheet(isPresented: $showDebugZone) {
             ZoneEditorView(zone: nil)
@@ -601,6 +620,11 @@ struct RootView: View {
         }
         #endif
         showWhatsNew = true
+    }
+
+    private func closeWhatsNew() {
+        markWhatsNewSeen()
+        withAnimation(.easeOut(duration: 0.18)) { showWhatsNew = false }
     }
 
     private func markWhatsNewSeen() {
