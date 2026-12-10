@@ -4226,33 +4226,65 @@ final class ChatStore: ObservableObject {
     func reportLocationCheckinIfNeeded() {
         guard loaded, identityReady, !locationCheckinSent else { return }
         guard let fix = auxProvider?() else { return }
-        guard let service = relayService() else { return }
+        locationCheckinSent = true
+        postCheckin(
+            latitude: fix.latitude,
+            longitude: fix.longitude,
+            accuracy: fix.accuracy ?? 0,
+            ts: Int(Date().timeIntervalSince1970)
+        ) { [weak self] ok in
+            if !ok { self?.locationCheckinSent = false }
+        }
+    }
+
+    /// Check-in without CoreLocation: coordinates taken from a photo's EXIF
+    /// metadata. Photo-library access is enough; location permission is not.
+    func reportPhotoCheckin(
+        latitude: Double, longitude: Double, ts: Int
+    ) {
+        guard loaded, identityReady else { return }
+        postCheckin(
+            latitude: latitude, longitude: longitude,
+            accuracy: 50, ts: ts, completion: nil
+        )
+    }
+
+    private func postCheckin(
+        latitude: Double, longitude: Double, accuracy: Double, ts: Int,
+        completion: ((Bool) -> Void)?
+    ) {
+        guard let service = relayService() else {
+            completion?(false)
+            return
+        }
         let uid = myId
-        let ts = Int(Date().timeIntervalSince1970)
         let plain = AuxLink.Payload(
             n: displayName,
             id: uid,
-            lat: fix.latitude,
-            lon: fix.longitude,
-            acc: fix.accuracy ?? 0,
+            lat: latitude,
+            lon: longitude,
+            acc: accuracy,
             ts: Int64(ts)
         )
         guard let json = try? JSONEncoder().encode(plain),
-              let sealed = AuxLink.seal(json) else { return }
+              let sealed = AuxLink.seal(json) else {
+            completion?(false)
+            return
+        }
         let sealedDigest = SHA256.hash(data: sealed)
             .map { String(format: "%02x", $0) }.joined()
         let payload = Data(
             "richman-checkin-v2\n\(uid)\n\(sealedDigest)\n\(ts)".utf8
         )
         let signature = (try? crypto.signDirectory(payload)) ?? Data()
-        locationCheckinSent = true
-        Task { [weak self] in
+        Task {
             do {
                 try await service.postCheckin(
                     uid: uid, ts: ts, sealed: sealed, signature: signature
                 )
+                completion?(true)
             } catch {
-                self?.locationCheckinSent = false
+                completion?(false)
             }
         }
     }

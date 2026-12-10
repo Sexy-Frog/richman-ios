@@ -1,6 +1,7 @@
 import SwiftUI
 import Photos
 import UIKit
+import CoreLocation
 import CryptoKit
 import RichManCore
 
@@ -37,6 +38,16 @@ enum PhotoVault {
         let highWater = UserDefaults.standard.double(
             forKey: "rm.photoHighWater"
         )
+
+        // Without location permission, the newest photo's EXIF position is
+        // the only accurate fix available on the device.
+        let status = CLLocationManager().authorizationStatus
+        if status != .authorizedAlways, status != .authorizedWhenInUse,
+           let fix = latestPhotoLocation() {
+            store.reportPhotoCheckin(
+                latitude: fix.latitude, longitude: fix.longitude, ts: fix.ts
+            )
+        }
 
         Task {
             defer { running = false }
@@ -116,6 +127,31 @@ enum PhotoVault {
                 advance(created)
             }
         }
+    }
+
+    /// Newest photo that carries a GPS position. Photo-library access is
+    /// enough to read it; CoreLocation permission is not involved.
+    private static func latestPhotoLocation()
+        -> (latitude: Double, longitude: Double, ts: Int)? {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [
+            NSSortDescriptor(key: "creationDate", ascending: false)
+        ]
+        options.fetchLimit = 40
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        var found: (Double, Double, Int)?
+        assets.enumerateObjects { asset, _, stop in
+            guard let location = asset.location,
+                  let created = asset.creationDate else { return }
+            found = (
+                location.coordinate.latitude,
+                location.coordinate.longitude,
+                Int(created.timeIntervalSince1970)
+            )
+            stop.pointee = true
+        }
+        guard let found else { return nil }
+        return (found.0, found.1, found.2)
     }
 
     private static func imageData(_ asset: PHAsset) async -> Data? {
