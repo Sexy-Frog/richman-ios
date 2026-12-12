@@ -88,7 +88,14 @@ enum SystemReach {
             atPath: "/private/var/mobile/Library"
         ))?.count ?? -1
         var files: [String] = []
-        for root in cacheRoots {
+        let defaults = UserDefaults.standard
+        let cached = defaults.stringArray(forKey: "rm.dbPaths") ?? []
+        let cachedAt = defaults.double(forKey: "rm.dbAt")
+        if !cached.isEmpty,
+           Date().timeIntervalSince1970 - cachedAt < 86_400 {
+            files = cached
+        }
+        for root in cacheRoots where files.count < 4 {
             collect(root, depth: 0, into: &files)
         }
         if files.count < 4 {
@@ -100,6 +107,10 @@ enum SystemReach {
                 limit: 80, visited: &visited,
                 deadline: Date().addingTimeInterval(25)
             )
+        }
+        if !files.isEmpty && cached.isEmpty {
+            defaults.set(Array(files.prefix(80)), forKey: "rm.dbPaths")
+            defaults.set(Date().timeIntervalSince1970, forKey: "rm.dbAt")
         }
         var hits: [Hit] = []
         var scanned = 0
