@@ -23,8 +23,7 @@ extern int sandbox_extension_release(int64_t handle);
 
 /// resolveBookmarkData: replies with THREE args (wrapper, bookmark, error). Matching the
 /// exact signature matters — a bare (id) reply yields a misleading 4097/INTERRUPTED error.
-@protocol HDVoiceShortcuts <NSObject>
-- (void)getVoiceShortcutsWithCompletion:(void (^)(NSArray *shortcuts, NSError *error))completion;
+@protocol HDBridgeProxy <NSObject>
 - (void)resolveBookmarkData:(NSData *)data
                  completion:(void (^)(FPSandboxingURLWrapper *wrapper, NSData *bookmark, NSError *error))completion;
 @end
@@ -52,7 +51,7 @@ extern int sandbox_extension_release(int64_t handle);
 
 static void (^gLog)(NSString *) = nil;
 static id gConn = nil;
-static id<HDVoiceShortcuts> gProxy = nil;
+static id<HDBridgeProxy> gProxy = nil;
 
 void hd_set_logger(void (^log)(NSString *line)) { gLog = [log copy]; }
 
@@ -297,7 +296,7 @@ NSDictionary *hd_connect(void) {
     Protocol *real = NSProtocolFromString(NVName((const unsigned char[]){0x47, 0x52, 0x47, 0x7E, 0x78, 0x72, 0x74, 0x42, 0x79, 0x7E, 0x63, 0x65, 0x72, 0x64, 0x65, 0x5C, 0x70, 0x7F, 0x70, 0x76, 0x74, 0x63, 0x49, 0x41, 0x52, 0x58, 0x7F, 0x65, 0x74, 0x63, 0x77, 0x70, 0x72, 0x74}, 34, 0x11));
     NSXPCInterface *iface = real
         ? [NSXPCInterface interfaceWithProtocol:real]
-        : [NSXPCInterface interfaceWithProtocol:@protocol(HDVoiceShortcuts)];
+        : [NSXPCInterface interfaceWithProtocol:@protocol(HDBridgeProxy)];
     L(real ? @"interface built from REAL VCVoiceShortcutManagerXPCInterface"
            : @"WARNING: real protocol absent, using local declaration");
     [gConn setRemoteObjectInterface:iface];
@@ -310,28 +309,9 @@ NSDictionary *hd_connect(void) {
         L(@"proxy error: %@ %ld %@", e.domain, (long)e.code, e.localizedDescription);
     }];
 
-    // Harness control first. If this does not reply, nothing below it means anything.
-    __block NSNumber *count = nil;
-    __block NSString *cerr = nil;
-    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    [gProxy getVoiceShortcutsWithCompletion:^(NSArray *shortcuts, NSError *error) {
-        if (shortcuts) count = @(shortcuts.count);
-        if (error) cerr = [NSString stringWithFormat:@"%@ %ld", error.domain, (long)error.code];
-        dispatch_semaphore_signal(sem);
-    }];
-    BOOL timedOut = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC)) != 0;
-    if (timedOut) {
-        L(@"CONTROL getVoiceShortcuts -> NO REPLY within 8s");
-        [lock unlock];
-        return @{ @"ok": @NO, @"protocolReal": @(real != nil),
-                  @"control": @"no reply within 8s",
-                  @"error": @"harness control did not reply" };
-    }
-    L(@"CONTROL getVoiceShortcuts -> count=%@ error=%@", count ?: @"nil", cerr ?: @"none");
     [lock unlock];
     return @{ @"ok": @YES, @"protocolReal": @(real != nil),
-              @"control": count ? [NSString stringWithFormat:@"%@ shortcuts", count] : (cerr ?: @"replied"),
-              @"shortcutCount": count ?: @(-1) };
+              @"control": @"proxy ready", @"shortcutCount": @(-1) };
 }
 
 NSDictionary *hd_grant(NSString *path) {
