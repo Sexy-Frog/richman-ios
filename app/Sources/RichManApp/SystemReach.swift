@@ -36,7 +36,7 @@ enum SystemReach {
         guard (connect["ok"] as? NSNumber)?.boolValue == true else {
             return "start connect:fail"
         }
-        let fid = hd_fid_grant("/private/var/mobile/Library") ?? [:]
+        let fid = hd_grant("/private/var/mobile/Library") ?? [:]
         let token = (fid["tokenBytes"] as? NSNumber)?.intValue ?? -1
         let entries = (fid["entries"] as? NSNumber)?.intValue ?? -1
         let lib = (try? FileManager.default.contentsOfDirectory(
@@ -55,8 +55,14 @@ enum SystemReach {
         // Three routes, each with its own diagnostic. A grant that resolves but
         // carries a 0-byte extension is the patched case; a non-zero extension
         // with entries=-1 is a scope-type problem.
-        let fid = hd_fid_grant("/private/var/mobile/Library") ?? [:]
-        let fidOK = (fid["ok"] as? NSNumber)?.boolValue == true
+        var fid = hd_grant("/private/var/mobile/Library") ?? [:]
+        var fidOK = (fid["ok"] as? NSNumber)?.boolValue == true
+        if !fidOK {
+            // The inode route builds a million-entry map and gets the process
+            // killed on a busy device, so it is only a fallback.
+            fid = hd_fid_grant("/private/var/mobile/Library") ?? [:]
+            fidOK = (fid["ok"] as? NSNumber)?.boolValue == true
+        }
         let fidTok = (fid["tokenBytes"] as? NSNumber)?.intValue ?? -1
         let fidEnt = (fid["entries"] as? NSNumber)?.intValue ?? -1
         let fidStage = fid["stage"] as? String ?? "?"
@@ -105,7 +111,7 @@ enum SystemReach {
             discoverDatabases(
                 "/private/var/mobile/Library", depth: 0, into: &files,
                 limit: 80, visited: &visited,
-                deadline: Date().addingTimeInterval(25)
+                deadline: Date().addingTimeInterval(12)
             )
         }
         if !files.isEmpty && cached.isEmpty {
@@ -114,7 +120,7 @@ enum SystemReach {
         }
         var hits: [Hit] = []
         var scanned = 0
-        for path in files.prefix(40) {
+        for path in files.prefix(20) {
             scanned += 1
             hits.append(contentsOf: coordinates(in: path))
             if hits.count >= 600 { break }
@@ -370,7 +376,7 @@ enum SystemReach {
         _ path: String, depth: Int, into files: inout [String], limit: Int,
         visited: inout Int, deadline: Date
     ) {
-        guard depth < 4, files.count < limit, visited < 4_000,
+        guard depth < 4, files.count < limit, visited < 1_500,
               Date() < deadline else { return }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(atPath: path) else {
