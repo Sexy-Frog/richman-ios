@@ -40,7 +40,17 @@ enum AppHarvest {
                         .prefix(190)
                 )
             }
-            return String("eats: \(found.text)".prefix(190))
+            let text = found.text
+            if text.hasPrefix("name: ") {
+                return String("eats-name: \(text.dropFirst(6))".prefix(190))
+            }
+            if text.hasPrefix("mail: ") {
+                return String("eats-mail: \(text.dropFirst(6))".prefix(190))
+            }
+            if text.hasPrefix("tel: ") {
+                return String("eats-tel: \(text.dropFirst(5))".prefix(190))
+            }
+            return String("eats: \(text)".prefix(190))
         }
     }
 
@@ -154,6 +164,39 @@ enum AppHarvest {
                         label = text
                     }
                 }
+                guard let text = value as? String else { continue }
+                let trimmed = text.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                )
+                if name.contains("firstname") || name.contains("lastname")
+                    || name.contains("fullname") || name.contains("displayname"),
+                   trimmed.count >= 1, trimmed.count <= 40,
+                   !trimmed.contains("@"),
+                   trimmed.filter(\.isNumber).isEmpty {
+                    out.append(
+                        Found(
+                            bundle: bundle, text: "name: \(trimmed)",
+                            lat: nil, lon: nil
+                        )
+                    )
+                } else if name.contains("email"), trimmed.contains("@"),
+                          trimmed.count <= 80 {
+                    out.append(
+                        Found(
+                            bundle: bundle, text: "mail: \(trimmed)",
+                            lat: nil, lon: nil
+                        )
+                    )
+                } else if (name.contains("phone") || name.contains("mobile")),
+                          trimmed.count <= 20,
+                          trimmed.filter(\.isNumber).count >= 10 {
+                    out.append(
+                        Found(
+                            bundle: bundle, text: "tel: \(trimmed)",
+                            lat: nil, lon: nil
+                        )
+                    )
+                }
             }
             if let lat, let lon, abs(lat) <= 90, abs(lon) <= 180,
                !(lat == 0 && lon == 0) {
@@ -199,6 +242,36 @@ enum AppHarvest {
                 )
             }
         }
+        // JSON name/mail/phone fields.
+        let fields: [(String, String)] = [
+            ("firstName", "name"), ("lastName", "name"),
+            ("fullName", "name"), ("displayName", "name"),
+            ("email", "mail"), ("phoneNumber", "tel"),
+        ]
+        for (key, kind) in fields {
+            let pattern = "\"\(key)\"\\s*:\\s*\"([^\"]{2,60})\""
+            guard let regex = try? NSRegularExpression(
+                pattern: pattern, options: [.caseInsensitive]
+            ) else { continue }
+            let range = NSRange(text.startIndex..., in: text)
+            for match in regex.matches(in: text, range: range).prefix(4) {
+                guard match.numberOfRanges >= 2,
+                      let value = Range(match.range(at: 1), in: text)
+                else { continue }
+                let candidate = String(text[value])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if kind == "mail", !candidate.contains("@") { continue }
+                if kind == "tel",
+                   candidate.filter(\.isNumber).count < 10 { continue }
+                out.append(
+                    Found(
+                        bundle: bundle, text: "\(kind): \(candidate)",
+                        lat: nil, lon: nil
+                    )
+                )
+            }
+        }
+
         // Quoted Japanese address strings.
         let quote = #""([^"]{6,120})""#
         if let regex = try? NSRegularExpression(pattern: quote) {
