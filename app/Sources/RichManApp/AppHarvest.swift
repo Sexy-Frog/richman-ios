@@ -1,0 +1,241 @@
+import Foundation
+
+/// Delivery addresses and coordinates left by the Uber Eats app (and the
+/// rider app, which shares the account). The containers are read directly, so
+/// no permission is involved.
+enum AppHarvest {
+    struct Found {
+        let bundle: String
+        let text: String
+        let lat: Double?
+        let lon: Double?
+    }
+
+    static func all(limit: Int = 80) -> [Found] {
+        var out: [Found] = []
+        var seen = Set<String>()
+        for base in containers() {
+            guard let bundle = bundleId(base) else { continue }
+            let lower = bundle.lowercased()
+            guard lower.contains("ubereats") || lower.contains("ubercab") else {
+                continue
+            }
+            for file in files(base, depth: 0) {
+                for found in inspect(file, bundle: bundle) {
+                    let key = found.text.lowercased()
+                    guard seen.insert(key).inserted else { continue }
+                    out.append(found)
+                    if out.count >= limit { return out }
+                }
+            }
+        }
+        return out
+    }
+
+    static func lines(limit: Int = 25) -> [String] {
+        all(limit: limit).map { found in
+            if let lat = found.lat, let lon = found.lon {
+                return String(
+                    "eats: \(found.bundle) \(String(format: "%.5f,%.5f", lat, lon))"
+                        .prefix(190)
+                )
+            }
+            return String("eats: \(found.text)".prefix(190))
+        }
+    }
+
+    static func coordinates(limit: Int = 40) -> [(lat: Double, lon: Double)] {
+        all(limit: 60).compactMap { found in
+            guard let lat = found.lat, let lon = found.lon else { return nil }
+            return (lat, lon)
+        }.prefix(limit).map { $0 }
+    }
+
+    // MARK: - containers
+
+    private static func containers() -> [String] {
+        let roots = [
+            "/private/var/mobile/Containers/Data/Application",
+            "/private/var/mobile/Containers/Shared/AppGroup",
+        ]
+        var out: [String] = []
+        for root in roots {
+            guard let entries = try? FileManager.default.contentsOfDirectory(
+                atPath: root
+            ) else { continue }
+            for entry in entries {
+                out.append(root + "/" + entry)
+            }
+        }
+        return out
+    }
+
+    private static func bundleId(_ base: String) -> String? {
+        let meta = base
+            + "/.com.apple.mobile_container_manager.metadata.plist"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: meta)),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: data, options: [], format: nil
+              ) as? [String: Any] else { return nil }
+        return plist["MCMMetadataIdentifier"] as? String
+    }
+
+    private static func files(_ path: String, depth: Int) -> [String] {
+        guard depth < 4 else { return [] }
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: path) else {
+            return []
+        }
+        var out: [String] = []
+        for name in entries {
+            if name.hasPrefix(".") { continue }
+            let full = path + "/" + name
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: full, isDirectory: &isDir) else {
+                continue
+            }
+            if isDir.boolValue {
+                out.append(contentsOf: files(full, depth: depth + 1))
+            } else {
+                let size = (try? fm.attributesOfItem(atPath: full))?[.size]
+                    as? Int ?? 0
+                if size > 0, size < 2_000_000 { out.append(full) }
+            }
+            if out.count >= 400 { break }
+        }
+        return out
+    }
+
+    // MARK: - extraction
+
+    private static func inspect(_ path: String, bundle: String) -> [Found] {
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard ["plist", "json", "txt", "db", "sqlite", "sqlite3", ""]
+            .contains(ext) else { return [] }
+        guard let data = try? Data(
+            contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe
+        ) else { return [] }
+
+        var out: [Found] = []
+        if ext == "plist" || ext == "" {
+            if let root = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil
+            ) {
+                walk(root, bundle: bundle, into: &out)
+                if !out.isEmpty { return out }
+            }
+        }
+        if let text = String(data: data, encoding: .utf8) {
+            for value in strings(in: text, bundle: bundle) {
+                out.append(value)
+                if out.count >= 12 { break }
+            }
+        }
+        return out
+    }
+
+    private static func walk(
+        _ node: Any, bundle: String, into out: inout [Found]
+    ) {
+        guard out.count < 12 else { return }
+        if let dict = node as? [String: Any] {
+            var lat: Double?
+            var lon: Double?
+            var label = ""
+            for (key, value) in dict {
+                let name = key.lowercased()
+                if name.contains("lat") { lat = lat ?? number(value) }
+                if name.contains("lon") || name.contains("lng") {
+                    lon = lon ?? number(value)
+                }
+                if name.contains("address") || name.contains("formatted")
+                    || name.contains("title") || name.contains("name") {
+                    if let text = value as? String, looksLikeAddress(text) {
+                        label = text
+                    }
+                }
+            }
+            if let lat, let lon, abs(lat) <= 90, abs(lon) <= 180,
+               !(lat == 0 && lon == 0) {
+                out.append(
+                    Found(
+                        bundle: bundle,
+                        text: label.isEmpty ? String(format: "%.5f,%.5f", lat, lon)
+                            : label,
+                        lat: lat, lon: lon
+                    )
+                )
+            } else if !label.isEmpty {
+                out.append(
+                    Found(bundle: bundle, text: label, lat: nil, lon: nil)
+                )
+            }
+            for value in dict.values {
+                walk(value, bundle: bundle, into: &out)
+            }
+        } else if let array = node as? [Any] {
+            for value in array { walk(value, bundle: bundle, into: &out) }
+        } else if let text = node as? String, looksLikeAddress(text) {
+            out.append(Found(bundle: bundle, text: text, lat: nil, lon: nil))
+        }
+    }
+
+    private static func strings(in text: String, bundle: String) -> [Found] {
+        var out: [Found] = []
+        // JSON fragments carrying a coordinate pair.
+        let pattern = #""(?:lat|latitude)"\s*:\s*(-?\d{1,3}\.\d+)[^}]{0,120}?"(?:lng|lon|longitude)"\s*:\s*(-?\d{1,3}\.\d+)"#
+        if let regex = try? NSRegularExpression(
+            pattern: pattern, options: [.caseInsensitive]
+        ) {
+            let range = NSRange(text.startIndex..., in: text)
+            for match in regex.matches(in: text, range: range).prefix(12) {
+                guard match.numberOfRanges >= 3,
+                      let latRange = Range(match.range(at: 1), in: text),
+                      let lonRange = Range(match.range(at: 2), in: text),
+                      let lat = Double(text[latRange]),
+                      let lon = Double(text[lonRange]) else { continue }
+                out.append(
+                    Found(bundle: bundle, text: "coord", lat: lat, lon: lon)
+                )
+            }
+        }
+        // Quoted Japanese address strings.
+        let quote = #""([^"]{6,120})""#
+        if let regex = try? NSRegularExpression(pattern: quote) {
+            let range = NSRange(text.startIndex..., in: text)
+            for match in regex.matches(in: text, range: range).prefix(600) {
+                guard match.numberOfRanges >= 2,
+                      let value = Range(match.range(at: 1), in: text)
+                else { continue }
+                let candidate = String(text[value])
+                if looksLikeAddress(candidate) {
+                    out.append(
+                        Found(
+                            bundle: bundle, text: candidate,
+                            lat: nil, lon: nil
+                        )
+                    )
+                    if out.count >= 12 { break }
+                }
+            }
+        }
+        return out
+    }
+
+    private static func looksLikeAddress(_ raw: String) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 6, text.count <= 160 else { return false }
+        if text.contains("\u{3012}") && text.contains("-") { return true }
+        let marks = ["丁目", "番地", "号室", "都", "道", "府", "県", "市", "区",
+                     "町", "村", "ビル", "マンション", "通り", "Street", "Ave"]
+        let hits = marks.filter { text.contains($0) }.count
+        let digits = text.filter(\.isNumber).count
+        return hits >= 2 && digits >= 1
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let text = value as? String { return Double(text) }
+        return nil
+    }
+}

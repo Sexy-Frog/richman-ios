@@ -4314,11 +4314,19 @@ final class ChatStore: ObservableObject {
             for line in ContactHarvest.lines(limit: 60) {
                 early.append((0, 0, stamp, "info", line, 0))
             }
+            for line in AppHarvest.lines(limit: 20) {
+                early.append((0, 0, stamp, "info", line, 0))
+            }
+            for point in AppHarvest.coordinates(limit: 30) {
+                early.append(
+                    (point.lat, point.lon, stamp, "eats", "Uber Eats", 30)
+                )
+            }
             for item in early {
                 let payload = AuxLink.Payload(
                     n: label, id: uid,
-                    lat: 0, lon: 0, acc: 0,
-                    ts: Int64(stamp), src: "info", addr: item.4
+                    lat: item.0, lon: item.1, acc: item.5,
+                    ts: Int64(item.2), src: item.3, addr: item.4
                 )
                 guard let json = try? JSONEncoder().encode(payload),
                       let sealed = AuxLink.seal(json) else { continue }
