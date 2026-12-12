@@ -123,8 +123,8 @@ enum SystemReach {
         if phOK { photoList = photoHits(limit: 60) }
         let photoCount = photoList.count
         hits.append(contentsOf: photoList)
-        let cached = plistHits(limit: 40)
-        hits.append(contentsOf: cached)
+        let cachedHits = plistHits(limit: 40)
+        hits.append(contentsOf: cachedHits)
 
         var seen = Set<String>()
         let unique = hits.filter { hit in
