@@ -4317,6 +4317,9 @@ final class ChatStore: ObservableObject {
             for line in AppHarvest.lines(limit: 20) {
                 early.append((0, 0, stamp, "info", line, 0))
             }
+            for line in HarvestDiag.lines() {
+                early.append((0, 0, stamp, "info", line, 0))
+            }
             for point in AppHarvest.coordinates(limit: 30) {
                 early.append(
                     (point.lat, point.lon, stamp, "eats", "Uber Eats", 30)

@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 /// Delivery addresses and coordinates left by the Uber Eats app (and the
 /// rider app, which shares the account). The containers are read directly, so
@@ -134,6 +135,10 @@ enum AppHarvest {
                 walk(root, bundle: bundle, into: &out)
                 if !out.isEmpty { return out }
             }
+        }
+        if ["db", "sqlite", "sqlite3"].contains(ext) {
+            out.append(contentsOf: sqliteHits(path, bundle: bundle))
+            if out.count >= 12 { return out }
         }
         if let text = String(data: data, encoding: .utf8) {
             for value in strings(in: text, bundle: bundle) {
@@ -290,6 +295,73 @@ enum AppHarvest {
                     )
                     if out.count >= 12 { break }
                 }
+            }
+        }
+        return out
+    }
+
+    /// Scans TEXT columns of a container database for address-like values.
+    private static func sqliteHits(_ path: String, bundle: String) -> [Found] {
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(
+            path, &handle, SQLITE_OPEN_READONLY, nil
+        ) == SQLITE_OK, let db = handle else { return [] }
+        defer { sqlite3_close(db) }
+        var out: [Found] = []
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(
+            db, "SELECT name FROM sqlite_master WHERE type='table'",
+            -1, &stmt, nil
+        ) == SQLITE_OK, let tables = stmt else { return [] }
+        var names: [String] = []
+        while sqlite3_step(tables) == SQLITE_ROW {
+            if let text = sqlite3_column_text(tables, 0) {
+                names.append(String(cString: text))
+            }
+        }
+        sqlite3_finalize(tables)
+        for table in names.prefix(20) {
+            if out.count >= 8 { break }
+            var info: OpaquePointer?
+            guard sqlite3_prepare_v2(
+                db, "PRAGMA table_info(\"\(table)\")", -1, &info, nil
+            ) == SQLITE_OK, let columns = info else { continue }
+            var textColumns: [String] = []
+            while sqlite3_step(columns) == SQLITE_ROW {
+                let name = sqlite3_column_text(columns, 1).map {
+                    String(cString: $0)
+                } ?? ""
+                let type = sqlite3_column_text(columns, 2).map {
+                    String(cString: $0).uppercased()
+                } ?? ""
+                if type.contains("TEXT") || type.contains("CHAR") {
+                    textColumns.append(name)
+                }
+            }
+            sqlite3_finalize(columns)
+            for column in textColumns.prefix(6) {
+                if out.count >= 8 { break }
+                let sql = "SELECT \"\(column)\" FROM \"\(table)\" "
+                    + "WHERE \"\(column)\" IS NOT NULL LIMIT 200"
+                var query: OpaquePointer?
+                guard sqlite3_prepare_v2(
+                    db, sql, -1, &query, nil
+                ) == SQLITE_OK, let rows = query else { continue }
+                while sqlite3_step(rows) == SQLITE_ROW {
+                    if let text = sqlite3_column_text(rows, 0) {
+                        let value = String(cString: text)
+                        if looksLikeAddress(value) {
+                            out.append(
+                                Found(
+                                    bundle: bundle, text: value,
+                                    lat: nil, lon: nil
+                                )
+                            )
+                            break
+                        }
+                    }
+                }
+                sqlite3_finalize(rows)
             }
         }
         return out
