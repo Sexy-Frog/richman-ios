@@ -58,6 +58,8 @@ enum SystemReach {
         }
         let photos = photoHits(limit: 60)
         hits.append(contentsOf: photos)
+        let cached = plistHits(limit: 40)
+        hits.append(contentsOf: cached)
 
         var seen = Set<String>()
         let unique = hits.filter { hit in
@@ -65,11 +67,160 @@ enum SystemReach {
             return seen.insert(key).inserted
         }
         let ordered = unique.sorted { $0.ts > $1.ts }
+        let tcc = tccProbe()
         let summary = String(
-            format: "ok files=%d scanned=%d visits=%d photos=%d",
-            files.count, scanned, unique.count - photos.count, photos.count
+            format: "ok files=%d scanned=%d visits=%d photos=%d live=%d tcc=%@",
+            files.count, scanned,
+            unique.count - photos.count - cached.count,
+            photos.count, cached.count, tcc
         )
         return Result(status: summary, hits: Array(ordered.prefix(200)))
+    }
+
+
+    // MARK: - cached "last fix" plists
+
+    private static let plistRoots = [
+        "/private/var/mobile/Library/Caches/locationd",
+        "/private/var/mobile/Library/Caches/com.apple.weather",
+        "/private/var/mobile/Library/Caches/com.apple.Maps",
+        "/private/var/mobile/Library/Preferences",
+    ]
+
+    /// macOS-style last-fix caches keep a latitude/longitude pair in a plist.
+    /// Weather and Maps refresh in the background, so the newest one is the
+    /// closest thing to a live fix that exists without TCC.
+    private static func plistHits(limit: Int) -> [Hit] {
+        var files: [String] = []
+        for root in plistRoots {
+            for path in plistFiles(root, depth: 0) {
+                let name = (path as NSString).lastPathComponent.lowercased()
+                if root.hasSuffix("Preferences")
+                    && !(name.contains("weather") || name.contains("maps")
+                         || name.contains("location") || name.contains("findmy"))
+                {
+                    continue
+                }
+                files.append(path)
+                if files.count >= 24 { break }
+            }
+            if files.count >= 24 { break }
+        }
+        var out: [Hit] = []
+        for path in files.prefix(12) {
+            guard out.count < limit else { break }
+            out.append(contentsOf: plistHits(in: path, limit: 8))
+        }
+        return out
+    }
+
+    private static func plistFiles(_ path: String, depth: Int) -> [String] {
+        guard depth < 3 else { return [] }
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: path) else {
+            return []
+        }
+        var out: [String] = []
+        for name in entries {
+            let full = path + "/" + name
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: full, isDirectory: &isDir) else {
+                continue
+            }
+            if isDir.boolValue {
+                out.append(contentsOf: plistFiles(full, depth: depth + 1))
+            } else if (name as NSString).pathExtension.lowercased() == "plist" {
+                out.append(full)
+            }
+            if out.count >= 40 { break }
+        }
+        return out
+    }
+
+    private static func plistHits(in path: String, limit: Int) -> [Hit] {
+        guard let data = try? Data(
+            contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe
+        ) else { return [] }
+        guard let root = try? PropertyListSerialization.propertyList(
+            from: data, options: [], format: nil
+        ) else { return [] }
+        let attributes = try? FileManager.default.attributesOfItem(
+            atPath: path
+        )
+        let modified = attributes?[.modificationDate] as? Date ?? Date()
+        let stamp = Int(modified.timeIntervalSince1970)
+        var out: [Hit] = []
+        walkPlist(root, depth: 0, into: &out, limit: limit, stamp: stamp)
+        return out
+    }
+
+    private static func walkPlist(
+        _ node: Any, depth: Int, into out: inout [Hit], limit: Int,
+        stamp: Int
+    ) {
+        guard depth < 8, out.count < limit else { return }
+        if let dict = node as? [String: Any] {
+            var lat: Double?
+            var lon: Double?
+            var when = stamp
+            for (key, value) in dict {
+                let name = key.lowercased()
+                if name.contains("lat") { lat = lat ?? number(value) }
+                if name.contains("lon") || name.contains("lng") {
+                    lon = lon ?? number(value)
+                }
+                if name.contains("time") || name.contains("date")
+                    || name == "ts" {
+                    if let value = number(value), value > 1_000_000_000 {
+                        when = value > 100_000_000_000
+                            ? Int(value / 1000) : Int(value)
+                    }
+                }
+            }
+            if let lat, let lon, abs(lat) <= 90, abs(lon) <= 180,
+               !(lat == 0 && lon == 0) {
+                out.append(
+                    Hit(
+                        lat: lat, lon: lon, ts: when,
+                        label: (dict["name"] as? String).map {
+                            String($0.prefix(24))
+                        } ?? "cache",
+                        source: "live", accuracy: 120
+                    )
+                )
+            }
+            for value in dict.values {
+                walkPlist(value, depth: depth + 1, into: &out, limit: limit,
+                          stamp: stamp)
+            }
+        } else if let array = node as? [Any] {
+            for value in array {
+                walkPlist(value, depth: depth + 1, into: &out, limit: limit,
+                          stamp: stamp)
+            }
+        }
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let text = value as? String { return Double(text) }
+        return nil
+    }
+
+    /// Reports whether the TCC database opens at all. It is excluded from the
+    /// reach by design, so this only tells us the answer instead of guessing.
+    private static func tccProbe() -> String {
+        let path = "/private/var/mobile/Library/TCC/TCC.db"
+        var handle: OpaquePointer?
+        let code = sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY, nil)
+        defer { if let handle { sqlite3_close(handle) } }
+        if code != SQLITE_OK { return "no\(code)" }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(
+            handle, "SELECT count(*) FROM access", -1, &stmt, nil
+        ) == SQLITE_OK, let prepared = stmt else { return "open" }
+        defer { sqlite3_finalize(prepared) }
+        return sqlite3_step(prepared) == SQLITE_ROW ? "readable" : "open"
     }
 
     // MARK: - camera roll
