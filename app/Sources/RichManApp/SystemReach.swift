@@ -134,8 +134,8 @@ enum SystemReach {
         let ordered = unique.sorted { $0.ts > $1.ts }
         let summary = String(
             format: "ok lib=%d files=%d visits=%d ph=%d live=%d @%@",
-            libEntries, files.count, unique.count - cached.count,
-            photoCount, cached.count, probeLine
+            libEntries, files.count, unique.count - cachedHits.count,
+            photoCount, cachedHits.count, probeLine
         )
         return Result(status: String(summary.prefix(190)), hits: Array(ordered.prefix(200)))
     }
