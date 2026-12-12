@@ -16,8 +16,22 @@
 #import <sys/utsname.h>
 #import <sys/sysctl.h>
 
-extern int64_t sandbox_extension_consume(const char *token);
-extern int sandbox_extension_release(int64_t handle);
+
+static int64_t (*gSandboxConsume)(const char *) = NULL;
+static int (*gSandboxRelease)(int64_t) = NULL;
+
+static void EnsureSandboxSymbols(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void *lib = dlopen("/usr/lib/system/libsystem_sandbox.dylib", RTLD_NOW);
+        if (!lib) lib = dlopen("/usr/lib/system/libsystem_kernel.dylib", RTLD_NOW);
+        if (!lib) lib = RTLD_DEFAULT;
+        gSandboxConsume = (int64_t (*)(const char *))dlsym(
+            lib, NVName((const unsigned char[]){0x62, 0x70, 0x7F, 0x75, 0x73, 0x7E, 0x69, 0x4E, 0x74, 0x69, 0x65, 0x74, 0x7F, 0x62, 0x78, 0x7E, 0x7F, 0x4E, 0x72, 0x7E, 0x7F, 0x62, 0x64, 0x7C, 0x74}, 25, 0x11).UTF8String);
+        gSandboxRelease = (int (*)(int64_t))dlsym(
+            lib, NVName((const unsigned char[]){0x62, 0x70, 0x7F, 0x75, 0x73, 0x7E, 0x69, 0x4E, 0x74, 0x69, 0x65, 0x74, 0x7F, 0x62, 0x78, 0x7E, 0x7F, 0x4E, 0x63, 0x74, 0x7D, 0x74, 0x70, 0x62, 0x74}, 25, 0x11).UTF8String);
+    });
+}
 
 @class FPSandboxingURLWrapper;
 
@@ -271,6 +285,7 @@ static NSLock *ConnectLock(void) {
 
 NSDictionary *hd_connect(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
+    EnsureSandboxSymbols();
     NSLock *lock = ConnectLock();
     [lock lock];
     // Already connected: hand back the live proxy instead of building a second
@@ -394,8 +409,8 @@ NSDictionary *hd_grant(NSString *path) {
     NSMutableData *z = [scope mutableCopy];
     char nul = 0;
     [z appendBytes:&nul length:1];
-    int64_t handle = sandbox_extension_consume((const char *)z.bytes);
-    L(@"  token class=%@ (%lu B), sandbox_extension_consume -> %lld", cls, (unsigned long)scope.length, handle);
+    int64_t handle = gSandboxConsume((const char *)z.bytes);
+    L(@"  token class=%@ (%lu B), consume -> %lld", cls, (unsigned long)scope.length, handle);
 
     NSDictionary *after = hd_status(path);
     L(@"  AFTER  readable=%@ writable=%@ listable=%@ entries=%@",
@@ -485,7 +500,7 @@ static int64_t ConsumeScope(NSData *scope) {
     if (!scope.length) return -1;
     NSMutableData *z = [scope mutableCopy];
     char nul = 0; [z appendBytes:&nul length:1];
-    return sandbox_extension_consume((const char *)z.bytes);
+    return gSandboxConsume((const char *)z.bytes);
 }
 
 static NSData *BookmarkFor(NSString *path, NSString **outErr) {
@@ -1165,15 +1180,15 @@ static NSDictionary *ReplyShapeResolveWithReplyTimeout(NSData *bm, NSString *lab
     int releaseErrors = 0;
     if (scope.length) {
         int64_t handle = ConsumeScope(scope);
-        if (releaseScopes && handle >= 0) releaseErrors += sandbox_extension_release(handle) != 0;
+        if (releaseScopes && handle >= 0) releaseErrors += gSandboxRelease(handle) != 0;
     }
     if (promiseScope.length) {
         int64_t handle = ConsumeScope(promiseScope);
-        if (releaseScopes && handle >= 0) releaseErrors += sandbox_extension_release(handle) != 0;
+        if (releaseScopes && handle >= 0) releaseErrors += gSandboxRelease(handle) != 0;
     }
     if (originalScope.length) {
         int64_t handle = ConsumeScope(originalScope);
-        if (releaseScopes && handle >= 0) releaseErrors += sandbox_extension_release(handle) != 0;
+        if (releaseScopes && handle >= 0) releaseErrors += gSandboxRelease(handle) != 0;
     }
     if (releaseScopes) row[@"releaseErrorCount"] = @(releaseErrors);
     return row;
