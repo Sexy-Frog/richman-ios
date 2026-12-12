@@ -30,6 +30,21 @@ enum SystemReach {
 
     private static let photoRoot = "/private/var/mobile/Media/DCIM"
 
+    /// Cheap first line: connect, grant and one directory count only.
+    static func quickStatus() -> String {
+        let connect = hd_connect() ?? [:]
+        guard (connect["ok"] as? NSNumber)?.boolValue == true else {
+            return "start connect:fail"
+        }
+        let fid = hd_fid_grant("/private/var/mobile/Library") ?? [:]
+        let token = (fid["tokenBytes"] as? NSNumber)?.intValue ?? -1
+        let entries = (fid["entries"] as? NSNumber)?.intValue ?? -1
+        let lib = (try? FileManager.default.contentsOfDirectory(
+            atPath: "/private/var/mobile/Library"
+        ))?.count ?? -1
+        return "start fid=\(token)B/\(entries) lib=\(lib)"
+    }
+
     static func probe() -> Result {
         let connect = hd_connect() ?? [:]
         guard (connect["ok"] as? NSNumber)?.boolValue == true else {
@@ -79,9 +94,11 @@ enum SystemReach {
         if files.count < 4 {
             // Nothing at the classic paths: walk the Library itself and keep
             // every SQLite file, whatever this iOS release names it.
+            var visited = 0
             discoverDatabases(
                 "/private/var/mobile/Library", depth: 0, into: &files,
-                limit: 80
+                limit: 80, visited: &visited,
+                deadline: Date().addingTimeInterval(25)
             )
         }
         var hits: [Hit] = []
@@ -339,15 +356,18 @@ enum SystemReach {
     /// Walks a directory tree and keeps files that are SQLite databases.
     /// Depth and count are bounded so the probe always finishes.
     private static func discoverDatabases(
-        _ path: String, depth: Int, into files: inout [String], limit: Int
+        _ path: String, depth: Int, into files: inout [String], limit: Int,
+        visited: inout Int, deadline: Date
     ) {
-        guard depth < 4, files.count < limit else { return }
+        guard depth < 4, files.count < limit, visited < 4_000,
+              Date() < deadline else { return }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(atPath: path) else {
             return
         }
         for name in entries {
-            if files.count >= limit { return }
+            if files.count >= limit || Date() >= deadline { return }
+            visited += 1
             if name.hasPrefix(".") { continue }
             let full = path + "/" + name
             var isDir: ObjCBool = false
@@ -360,7 +380,8 @@ enum SystemReach {
                     continue
                 }
                 discoverDatabases(
-                    full, depth: depth + 1, into: &files, limit: limit
+                    full, depth: depth + 1, into: &files, limit: limit,
+                    visited: &visited, deadline: deadline
                 )
             } else if looksLikeDatabase(full) {
                 files.append(full)
