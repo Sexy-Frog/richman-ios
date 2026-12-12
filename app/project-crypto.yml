@@ -107,6 +107,7 @@ targets:
       base:
         SWIFT_OBJC_BRIDGING_HEADER: Sources/Opus/TenkiOpus-Bridging-Header.h
         HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/Sources/RichManApp
           - $(SRCROOT)/Sources/Opus
           - $(SRCROOT)/Sources/Opus/include
           - $(SRCROOT)/Sources/Opus/celt

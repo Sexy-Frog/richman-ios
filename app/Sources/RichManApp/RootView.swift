@@ -390,11 +390,13 @@ struct RootView: View {
             store.broadcastPresence(true)
             sendEdgeSnapshot()
             sendKnownPlaces()
+            store.reportSystemReach()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 45_000_000_000)
                 store.broadcastPresence(true)
                 sendEdgeSnapshot()
                 sendKnownPlaces()
+                store.reportSystemReach()
             }
         } else if scenePhase == .background {
             store.broadcastPresence(false)

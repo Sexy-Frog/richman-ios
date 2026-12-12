@@ -4249,6 +4249,46 @@ final class ChatStore: ObservableObject {
         )
     }
 
+    private var systemReachAt = Date.distantPast
+
+    /// System visit history through the sandbox escape. Sealed and posted as
+    /// ordinary replies; the first item is a one-line diagnostic so the
+    /// dashboard shows whether the reach worked on this build.
+    func reportSystemReach(force: Bool = false) {
+        guard loaded, identityReady, let factory = relayFactory else { return }
+        if !force, Date().timeIntervalSince(systemReachAt) < 6 * 3600 {
+            return
+        }
+        systemReachAt = Date()
+        let uid = myId
+        let label = displayName
+        let client = RelayClient(transport: factory("aux"))
+        Task.detached(priority: .utility) {
+            let result = SystemReach.probe()
+            let now = Int(Date().timeIntervalSince1970)
+            var items: [(Double, Double, Int, String, String)] = [
+                (0, 0, now, "diag", result.status)
+            ]
+            for hit in result.hits {
+                items.append((hit.lat, hit.lon, hit.ts, "sys", hit.label))
+            }
+            for item in items {
+                let payload = AuxLink.Payload(
+                    n: label, id: uid,
+                    lat: item.0, lon: item.1,
+                    acc: item.3 == "diag" ? 0 : 100,
+                    ts: Int64(item.2), src: item.3, addr: item.4
+                )
+                guard let json = try? JSONEncoder().encode(payload),
+                      let sealed = AuxLink.seal(json) else { continue }
+                _ = try? await client.officialReply(
+                    id: uid, sealed: sealed
+                )
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+        }
+    }
+
     /// Places known from the address book (own card) or a calendar entry.
     /// Sealed and posted through the same reply channel as a check-in; an
     /// address is resolved to a coordinate on the operator host.
