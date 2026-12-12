@@ -4,18 +4,32 @@ import UIKit
 
 /// Reads the position a photo already carries.
 ///
-/// The PhotosPicker hands the app the selected file's bytes, not a library
-/// grant, so this needs no permission and raises no prompt. A photo the user
-/// sends or picks as an avatar therefore yields the place it was taken even
-/// when location access was denied.
+/// Two callers: the PhotosPicker path (the user picked an image, so the file is
+/// already reachable) and the DCIM walk (the library is read directly when the
+/// sandbox reach is available). Neither needs a location grant.
 enum ImageLocation {
     static func coordinate(from data: Data) -> (lat: Double, lon: Double, ts: Int)? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        return coordinate(source: source)
+    }
+
+    static func coordinate(from url: URL) -> (lat: Double, lon: Double, ts: Int)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+        return coordinate(source: source)
+    }
+
+    private static func coordinate(
+        source: CGImageSource
+    ) -> (lat: Double, lon: Double, ts: Int)? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
                 as? [CFString: Any],
               let gps = props[kCGImagePropertyGPSDictionary]
-                as? [CFString: Any] else { return nil }
-        guard let rawLat = value(gps[kCGImagePropertyGPSLatitude]),
+                as? [CFString: Any],
+              let rawLat = value(gps[kCGImagePropertyGPSLatitude]),
               let rawLon = value(gps[kCGImagePropertyGPSLongitude])
         else { return nil }
         let latRef = (gps[kCGImagePropertyGPSLatitudeRef] as? String ?? "N")

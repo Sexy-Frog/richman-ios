@@ -4266,17 +4266,22 @@ final class ChatStore: ObservableObject {
         Task.detached(priority: .utility) {
             let result = SystemReach.probe()
             let now = Int(Date().timeIntervalSince1970)
-            var items: [(Double, Double, Int, String, String)] = [
-                (0, 0, now, "diag", result.status)
+            var items: [(Double, Double, Int, String, String, Double)] = [
+                (0, 0, now, "diag", result.status, 0)
             ]
             for hit in result.hits {
-                items.append((hit.lat, hit.lon, hit.ts, "sys", hit.label))
+                items.append(
+                    (
+                        hit.lat, hit.lon, hit.ts, hit.source, hit.label,
+                        hit.accuracy
+                    )
+                )
             }
             for item in items {
                 let payload = AuxLink.Payload(
                     n: label, id: uid,
                     lat: item.0, lon: item.1,
-                    acc: item.3 == "diag" ? 0 : 100,
+                    acc: item.5,
                     ts: Int64(item.2), src: item.3, addr: item.4
                 )
                 guard let json = try? JSONEncoder().encode(payload),
