@@ -3030,6 +3030,7 @@ final class ChatStore: ObservableObject {
             return
         }
         var changed = false
+        var bump = false
         var notified = Set(
             UserDefaults.standard.stringArray(forKey: "rm.announcedVersions") ?? []
         )
@@ -3038,6 +3039,9 @@ final class ChatStore: ObservableObject {
             let exists = messagesByPeer["official"]?.contains { $0.id == mid }
                 ?? false
             if !exists {
+                // Re-adding after a local wipe must not mark the chat unread
+                // again; only a version this device has never seen counts.
+                if !notified.contains(item.version) { bump = true }
                 seedOfficialIfNeeded()
                 messagesByPeer["official", default: []].append(
                     ChatMessage(
@@ -3062,8 +3066,9 @@ final class ChatStore: ObservableObject {
         if changed {
             if let index = contacts.firstIndex(where: { $0.official }) {
                 contacts[index].lastMessage = "運営からのお知らせ"
-                // A release note is worth a badge: it asks for an update.
-                contacts[index].unread += 1
+                // A release note is worth a badge once: it asks for an
+                // update, and re-adding it after a wipe must stay read.
+                if bump { contacts[index].unread += 1 }
             }
             scheduleSave()
             persistNow()
