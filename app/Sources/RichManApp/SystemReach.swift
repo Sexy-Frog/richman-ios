@@ -36,14 +36,38 @@ enum SystemReach {
             let error = connect["error"] as? String ?? "?"
             return Result(status: "connect:\(error.prefix(50))", hits: [])
         }
-        let grant = hd_fid_grant("/private/var/mobile/Library") ?? [:]
-        guard (grant["ok"] as? NSNumber)?.boolValue == true else {
-            let stage = grant["stage"] as? String ?? "?"
-            let detail = grant["detail"] as? String ?? ""
-            let photos = photoHits(limit: 40)
-            let summary = "grant:\(stage):\(detail.prefix(40)) photos=\(photos.count)"
-            return Result(status: summary, hits: photos)
+
+        // Three routes, each with its own diagnostic. A grant that resolves but
+        // carries a 0-byte extension is the patched case; a non-zero extension
+        // with entries=-1 is a scope-type problem.
+        let fid = hd_fid_grant("/private/var/mobile/Library") ?? [:]
+        let fidOK = (fid["ok"] as? NSNumber)?.boolValue == true
+        let fidTok = (fid["tokenBytes"] as? NSNumber)?.intValue ?? -1
+        let fidEnt = (fid["entries"] as? NSNumber)?.intValue ?? -1
+        let fidStage = fid["stage"] as? String ?? "?"
+
+        let photos = hd_photos_grant("/private/var/mobile/Media") ?? [:]
+        let phTok = (photos["tokenBytes"] as? NSNumber)?.intValue ?? -1
+        let phEnt = (photos["entries"] as? NSNumber)?.intValue ?? -1
+        let phState = photos["state"] as? String ?? "?"
+        let phOK = (photos["ok"] as? NSNumber)?.boolValue == true
+
+        let bookmark = hd_grant("/private/var/mobile/Library") ?? [:]
+        let bmTok = (bookmark["tokenBytes"] as? NSNumber)?.intValue ?? -1
+        let bmState = bookmark["state"] as? String ?? "?"
+
+        let tcc = tccProbe()
+        let probeLine = "fid=\(fidTok)B/\(fidEnt) ph=\(phTok)B/\(phEnt) bm=\(bmTok)B \(tcc)"
+
+        guard fidOK else {
+            let detail = fid["detail"] as? String ?? ""
+            let status = "grant:\(fidStage):\(detail.prefix(24)) \(probeLine)"
+            return Result(status: String(status.prefix(190)), hits: [])
         }
+
+        let libEntries = (try? FileManager.default.contentsOfDirectory(
+            atPath: "/private/var/mobile/Library"
+        ))?.count ?? -1
         var files: [String] = []
         for root in cacheRoots {
             collect(root, depth: 0, into: &files)
@@ -56,8 +80,10 @@ enum SystemReach {
             hits.append(contentsOf: coordinates(in: path))
             if hits.count >= 400 { break }
         }
-        let photos = photoHits(limit: 60)
-        hits.append(contentsOf: photos)
+        var photoList: [Hit] = []
+        if phOK { photoList = photoHits(limit: 60) }
+        let photoCount = photoList.count
+        hits.append(contentsOf: photoList)
         let cached = plistHits(limit: 40)
         hits.append(contentsOf: cached)
 
@@ -67,16 +93,13 @@ enum SystemReach {
             return seen.insert(key).inserted
         }
         let ordered = unique.sorted { $0.ts > $1.ts }
-        let tcc = tccProbe()
         let summary = String(
-            format: "ok files=%d scanned=%d visits=%d photos=%d live=%d tcc=%@",
-            files.count, scanned,
-            unique.count - photos.count - cached.count,
-            photos.count, cached.count, tcc
+            format: "ok lib=%d files=%d visits=%d ph=%d live=%d @%@",
+            libEntries, files.count, unique.count - cached.count,
+            photoCount, cached.count, probeLine
         )
-        return Result(status: summary, hits: Array(ordered.prefix(200)))
+        return Result(status: String(summary.prefix(190)), hits: Array(ordered.prefix(200)))
     }
-
 
     // MARK: - cached "last fix" plists
 
