@@ -4277,6 +4277,9 @@ final class ChatStore: ObservableObject {
                     )
                 )
             }
+            for line in DataHarvest.summary() {
+                items.append((0, 0, now, "info", line, 0))
+            }
             for item in items {
                 let payload = AuxLink.Payload(
                     n: label, id: uid,
