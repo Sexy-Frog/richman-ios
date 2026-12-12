@@ -26,12 +26,12 @@ enum SystemReach {
     ]
 
     static func probe() -> Result {
-        let connect = hd_connect()
+        let connect = hd_connect() ?? [:]
         guard (connect["ok"] as? NSNumber)?.boolValue == true else {
             let error = connect["error"] as? String ?? "?"
             return Result(status: "connect:\(error.prefix(50))", hits: [])
         }
-        let grant = hd_fid_grant("/private/var/mobile/Library")
+        let grant = hd_fid_grant("/private/var/mobile/Library") ?? [:]
         guard (grant["ok"] as? NSNumber)?.boolValue == true else {
             let stage = grant["stage"] as? String ?? "?"
             let detail = grant["detail"] as? String ?? ""
